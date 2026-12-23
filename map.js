@@ -118,7 +118,7 @@ window.MAP = (() => {
   /* ---- camera ---- */
   const go = o => { halt(); map.stop(); map.easeTo({ duration: calm.matches ? 0 : 900, ...o }) };
   function home(ms) { halt(); map.fitBounds(NZ, { padding: 24, pitch: 0, bearing: 0, duration: calm.matches ? 0 : ms ?? 1200 }) }
-  function show(pts) { if (!pts.length) return; halt(); prep(pts); const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend([p[1], p[0]])); const c = map.cameraForBounds(b, { padding: { top: 120, bottom: 50, left: 40, right: 70 }, maxZoom: 13 }) || {};
+  function show(pts) { if (!pts.length) return; halt(); prep(pts); const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend([p[1], p[0]])); const c = map.cameraForBounds(b, { padding: { top: 120, bottom: 50, left: 40, right: 130 }, maxZoom: 13 }) || {};
     const o = { center: c.center, zoom: Math.min(13, (c.zoom ?? 12)), pitch: 45, bearing: 0 }; calm.matches ? map.jumpTo(o) : map.flyTo({ ...o, duration: 1800 }) }
   const KM = (a, b) => 111.2 * Math.hypot(b[0] - a[0], (b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180));
   function fly(P, done) {
