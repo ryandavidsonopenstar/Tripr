@@ -1,0 +1,176 @@
+// The map: MapLibre with our own LINZ-derived elevation tiles, plus LINZ Topo50 and aerial tiles draped on top.
+// Tiles go through small in-page loaders ("protocols") so saved areas work with no signal.
+window.MAP = (() => {
+  const $ = s => document.querySelector(s), NZ = [[166.2, -47.4], [178.7, -34.3]];
+  const calm = matchMedia('(prefers-reduced-motion:reduce)');
+  const LINZ = 'https://basemaps.linz.govt.nz/v1/tiles/', LAYERS = { topo: 'topo-raster', aerial: 'aerial' }, KEY = 'tripr-linz-key';
+  const MAXZ = { topo: 15, aerial: 17 };
+  let map, ready = false, onPin = () => {}, onTap = null, onTurn = () => {}, onDetail = () => {}, onKey = () => {}, onDrag = null, flying = null, style = 'topo', steep = false, exag = 1.5;
+
+  /* ---- tile loading ---- */
+  let have = {};
+  const key = () => { try { return localStorage.getItem(KEY) || window.CONFIG.linzKey || '' } catch { return window.CONFIG.linzKey || '' } };
+  const store = n => self.caches ? caches.open(n).catch(() => null) : Promise.resolve(null);
+  const canvas = (w = 256, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c };
+  const bytes = c => new Promise(r => c.toBlob(b => b.arrayBuffer().then(r)));
+  let blankSea, blankClear;
+  const seaTile = () => blankSea ||= (() => { const c = canvas(), g = c.getContext('2d'); g.fillStyle = 'rgb(128,0,0)'; g.fillRect(0, 0, 256, 256); return bytes(c) })();
+  const clearTile = () => blankClear ||= bytes(canvas());
+  async function demBytes(z, x, y, signal) {
+    if (!have[z]?.has(x + '/' + y)) return (await seaTile()).slice(0);
+    const u = `dem/${z}/${x}/${y}.webp`, c = await store('tripr-dem'), hit = c && await c.match(u);
+    if (hit) return hit.arrayBuffer();
+    const r = await fetch(u, { signal }); if (!r.ok) throw Error('Terrain tile ' + r.status);
+    if (c) c.put(u, r.clone()).catch(() => {});
+    return r.arrayBuffer();
+  }
+  const saved = (l, z, x, y) => `/offline/${l}/${z}/${x}/${y}`;
+  let keyBad = '';
+  async function linzTile(l, z, x, y, signal) { // Response, or null when LINZ has nothing there
+    const c = await store('tripr-maps'), hit = c && await c.match(saved(l, z, x, y)); if (hit) return hit;
+    const k = key(); if (!k) return null;
+    const r = await fetch(`${LINZ}${LAYERS[l]}/WebMercatorQuad/${z}/${x}/${y}.webp?api=${encodeURIComponent(k)}`, { signal });
+    if (r.status === 400 || r.status === 401 || r.status === 403) { if (keyBad !== k) { keyBad = k; onKey('bad') } return null }
+    if (r.status === 429) { onKey('busy'); throw Error('LINZ is rate limiting') }
+    return r.ok ? r : null;
+  }
+  async function linzBytes(l, z, x, y, signal) { // falls back to enlarging a parent tile, so gaps and offline zooming still show a map
+    let err;
+    for (let up = 0; up < 5 && z - up >= 5; up++) {
+      let r = null; try { r = await linzTile(l, z - up, x >> up, y >> up, signal) } catch (e) { if (signal?.aborted) throw e; err = e }
+      if (!r) continue;
+      if (!up) return r.arrayBuffer();
+      const im = await createImageBitmap(await r.blob()), s = im.width / 2 ** up, c = canvas(512), m = 2 ** up - 1;
+      c.getContext('2d').drawImage(im, (x & m) * s, (y & m) * s, s, s, 0, 0, 512, 512); return bytes(c);
+    }
+    return (await clearTile()).slice(0);
+  }
+  const grids = new Map(); // decoded heights, newest last
+  function grid(z, x, y) {
+    const k = z + '/' + x + '/' + y; let p = grids.get(k); if (p) { grids.delete(k); grids.set(k, p); return p }
+    p = demBytes(z, x, y).then(b => createImageBitmap(new Blob([b]))).then(im => {
+      const c = canvas(), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536), l = new Uint8Array(65536);
+      for (let i = 0; i < 65536; i++) { h[i] = d[4 * i] * 256 + d[4 * i + 1] - 32768; l[i] = d[4 * i + 2] > 64 } return p.v = { h, l } });
+    p.catch(() => grids.delete(k)); grids.set(k, p); while (grids.size > 80) grids.delete(grids.keys().next().value); return p;
+  }
+  const RAMP = [[0, 142, 186, 112], [350, 183, 205, 124], [1000, 222, 199, 138], [1700, 176, 156, 138], [2200, 248, 250, 255], [4000, 255, 255, 255]];
+  const BANDS = [[25, 252, 224, 89], [30, 245, 143, 46], [35, 212, 46, 43], [45, 115, 41, 128]];
+  async function paintTile(kind, z, x, y) {
+    if (!have[z]?.has(x + '/' + y)) return (await clearTile()).slice(0);
+    const { h, l } = await grid(z, x, y), c = canvas(), g = c.getContext('2d'), im = g.createImageData(256, 256), d = im.data;
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + .5) / 2 ** z))), m = 40075017 * Math.cos(lat) / 2 ** z / 256;
+    for (let r = 0, i = 0; r < 256; r++) for (let q = 0; q < 256; q++, i++) {
+      const v = h[i], o = i * 4; if (v <= 0) continue;
+      if (kind === 'relief') {
+        if (l[i]) { d[o] = 79; d[o + 1] = 169; d[o + 2] = 204; d[o + 3] = 255; continue }
+        let k = 1; while (k < 5 && v > RAMP[k][0]) k++; const a = RAMP[k - 1], b = RAMP[k], t = Math.min(1, (v - a[0]) / (b[0] - a[0])); for (let n = 1; n < 4; n++) d[o + n - 1] = a[n] + (b[n] - a[n]) * t; d[o + 3] = 255;
+      } else if (!l[i]) {
+        const q0 = q ? i - 1 : i, q1 = q < 255 ? i + 1 : i, r0 = r ? i - 256 : i, r1 = r < 255 ? i + 256 : i;
+        const s = Math.atan(Math.hypot((h[q1] - h[q0]) / ((q1 - q0) * m), (h[r1] - h[r0]) / ((r1 - r0) / 256 * m))) * 180 / Math.PI;
+        for (const b of BANDS) if (s >= b[0]) { d[o] = b[1]; d[o + 1] = b[2]; d[o + 2] = b[3]; d[o + 3] = 150 }
+      }
+    }
+    g.putImageData(im, 0, 0); return bytes(c);
+  }
+  const at = u => u.split('://')[1].split('/').map((v, i, a) => a.length === 4 && !i ? v : +v);
+  function protocols() {
+    maplibregl.addProtocol('dem', async (p, a) => ({ data: await demBytes(...at(p.url), a.signal) }));
+    maplibregl.addProtocol('relief', async p => ({ data: await paintTile('relief', ...at(p.url)) }));
+    maplibregl.addProtocol('slope', async p => ({ data: await paintTile('slope', ...at(p.url)) }));
+    maplibregl.addProtocol('linz', async (p, a) => ({ data: await linzBytes(...at(p.url), a.signal) }));
+  }
+
+  /* ---- heights ---- */
+  const ZH = 11, tileOf = (la, lo, z) => { const n = 2 ** z, s = la * Math.PI / 180; return [(lo + 180) / 360 * n, (1 - Math.asinh(Math.tan(s)) / Math.PI) / 2 * n] };
+  function height(la, lo) { // metres, if that tile has been loaded; prep() loads them for a route
+    const [X, Y] = tileOf(la, lo, ZH), x = X | 0, y = Y | 0, v = grids.get(`${ZH}/${x}/${y}`)?.v; if (!v) return 0;
+    const px = Math.max(0, Math.min(254.99, (X - x) * 256 - .5)), py = Math.max(0, Math.min(254.99, (Y - y) * 256 - .5)), i = px | 0, j = py | 0, f = px - i, g = py - j, k = j * 256 + i, h = v.h;
+    return (h[k] * (1 - f) + h[k + 1] * f) * (1 - g) + (h[k + 256] * (1 - f) + h[k + 257] * f) * g }
+  const cover = (pts, z, pad = 0) => { // tiles touched by a route, widened by pad km
+    const out = new Set(), n = 2 ** z; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[i + 1] || a, [ax, ay] = tileOf(a[0], a[1], z), [bx, by] = tileOf(b[0], b[1], z), w = pad / (40075 * Math.cos(a[0] * Math.PI / 180) / n), s = Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2) + 1;
+      for (let k = 0; k <= s; k++) { const x = ax + (bx - ax) * k / s, y = ay + (by - ay) * k / s; for (let u = Math.floor(x - w); u <= Math.floor(x + w); u++) for (let v = Math.floor(y - w); v <= Math.floor(y + w); v++) out.add(u + '/' + v) } } return [...out] };
+  async function prep(pts) { if (!pts.length) return; await Promise.all(cover(pts, ZH).slice(0, 60).map(k => grid(ZH, ...k.split('/').map(Number)).catch(() => {}))); onDetail() }
+
+  /* ---- trips on the map ---- */
+  const COL = { hike: '#ff7a4d', bike: '#ffd23f', raft: '#5fcbff', multi: '#ffffff' };
+  let items = [], verts = [], places = []; const pins = new Map();
+  const line = it => ({ type: 'Feature', properties: { key: it.key, color: COL[it.type] || '#fff', w: it.sel ? 6 : it.idea ? 2.5 : 4.5, sel: it.sel ? 1 : 0 }, geometry: { type: 'LineString', coordinates: it.pts.map(p => [p[1], p[0]]) } });
+  function setItems(list) {
+    items = list; if (!ready) return; const seen = new Set();
+    for (const it of list) { if (!it.pts.length) continue; seen.add(it.key); let p = pins.get(it.key);
+      if (!p) { const e = document.createElement('button'); e.append(document.createElement('i'), document.createElement('span')); let d = null;
+        e.addEventListener('pointerdown', v => d = [v.clientX, v.clientY]); e.addEventListener('click', v => { v.stopPropagation(); if (!d || Math.hypot(v.clientX - d[0], v.clientY - d[1]) < 8 || !v.detail) onPin(it.key) });
+        p = { e, m: new maplibregl.Marker({ element: e, anchor: 'left', offset: [-15, 0], opacityWhenCovered: .35 }).setLngLat([it.pts[0][1], it.pts[0][0]]).addTo(map) }; pins.set(it.key, p) }
+      p.it = it; p.e.lastChild.textContent = it.name; p.e.setAttribute('aria-label', it.name); p.e.style.setProperty('--c', COL[it.type] || '#fff'); for (const [c, on] of [['pin', 1], ['idea', it.idea], ['sel', it.sel]]) p.e.classList.toggle(c, !!on); p.m.setLngLat([it.pts[0][1], it.pts[0][0]]) }
+    for (const [k, p] of pins) if (!seen.has(k)) { p.m.remove(); pins.delete(k) }
+    map.getSource('routes')?.setData({ type: 'FeatureCollection', features: list.filter(i => i.pts.length > 1).map(line) }); declutter();
+  }
+  function setVerts(pts) { // draggable points while drawing
+    while (verts.length > (pts?.length || 0)) verts.pop().remove();
+    (pts || []).forEach((p, i) => { if (verts[i]) return verts[i].setLngLat([p[1], p[0]]); const e = document.createElement('i'); e.className = 'vx'; const m = new maplibregl.Marker({ element: e, draggable: true }).setLngLat([p[1], p[0]]).addTo(map);
+      m.on('dragend', () => { const q = m.getLngLat(); onDrag && onDrag(verts.indexOf(m), [q.lat, q.lng]) }); verts.push(m) }) }
+  let dq = 0; function declutter() { if (dq) return; dq = requestAnimationFrame(() => { dq = 0; if (!ready) return; const z = map.getZoom(), boxes = [], hit = b => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]), w = map.getContainer().clientWidth;
+    const ps = [...pins.values()].map(p => ({ p, s: map.project(p.m.getLngLat()) })).sort((a, b) => (b.p.it.sel ? 4 : b.p.it.idea ? 0 : 2) - (a.p.it.sel ? 4 : a.p.it.idea ? 0 : 2));
+    for (const { p, s } of ps) { const r = p.it.idea ? 7 : 14; boxes.push([s.x - r, s.y - r, s.x + r, s.y + r]) }
+    ps.forEach(({ p, s }, i) => { const b = [s.x + 15, s.y - 14, s.x + p.it.name.length * 7.6 + 34, s.y + 14], own = p.it.sel || ((!p.it.idea || z > 7) && b[2] < w && !hit(b)); p.e.classList.toggle('nolab', !own); p.e.style.zIndex = p.it.sel ? 5 : p.it.idea ? 1 : 3; if (own) boxes.push(b) });
+    for (const q of places) { let ok = z >= [0, 0, 6.2, 8][q.r] && style !== 'topo' || z < 7 && q.r === 1; if (ok) { const s = map.project(q.at), v = q.n.length * 3.6 + 3, b = [s.x - v, s.y - 9, s.x + v, s.y + 9]; ok = !hit(b); if (ok) boxes.push(b) } q.e.style.visibility = ok ? '' : 'hidden' } }) }
+
+  /* ---- camera ---- */
+  const go = o => { halt(); map.stop(); map.easeTo({ duration: calm.matches ? 0 : 900, ...o }) };
+  function home(ms) { halt(); map.fitBounds(NZ, { padding: 24, pitch: 0, bearing: 0, duration: calm.matches ? 0 : ms ?? 1200 }) }
+  function show(pts) { if (!pts.length) return; halt(); prep(pts); const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend([p[1], p[0]])); const c = map.cameraForBounds(b, { padding: { top: 120, bottom: 50, left: 40, right: 70 }, maxZoom: 13 }) || {};
+    const o = { center: c.center, zoom: Math.min(13, (c.zoom ?? 12)), pitch: 45, bearing: 0 }; calm.matches ? map.jumpTo(o) : map.flyTo({ ...o, duration: 1800 }) }
+  const KM = (a, b) => 111.2 * Math.hypot(b[0] - a[0], (b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180));
+  function fly(P, done) {
+    halt(); map.stop(); const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + KM(P[i - 1], P[i])); const L = cum[cum.length - 1]; if (L < .2) return done && done();
+    const pt = d => { d = Math.max(0, Math.min(L, d)); let a = 1, b = P.length - 1; while (a < b) { const m = a + b >> 1; cum[m] < d ? a = m + 1 : b = m } const f = (d - cum[a - 1]) / ((cum[a] - cum[a - 1]) || 1); return [P[a - 1][0] + (P[a][0] - P[a - 1][0]) * f, P[a - 1][1] + (P[a][1] - P[a - 1][1]) * f] };
+    const win = Math.min(4, Math.max(.4, L * .03)), avg = d => { let x = 0, y = 0; for (let k = -3; k <= 3; k++) { const q = pt(d + k * win / 3); x += q[0] / 7; y += q[1] / 7 } return [x, y] };
+    const ms = Math.min(90000, Math.max(12000, L * 900)), zoom = Math.max(11.6, Math.min(14, 14.6 - Math.log2(1 + L / 12))), c0 = map.getCenter(), z0 = map.getZoom(), p0 = map.getPitch(), t0 = performance.now(); let brg = null, b0 = map.getBearing(), last = t0;
+    const f = { done }; flying = f; if (calm.matches) { flying = null; return done && done() }
+    const step = n => { if (flying !== f) return; const lead = Math.min(1, (n - t0) / 2200), e = lead * lead * (3 - 2 * lead), t = Math.max(0, Math.min(1, (n - t0 - 1500) / ms)), q = avg(t * L), a = avg(t * L + win * 1.6), dt = Math.min(.1, (n - last) / 1000); last = n;
+      if (KM(q, a) > .02) { const want = Math.atan2((a[1] - q[1]) * Math.cos(q[0] * Math.PI / 180), a[0] - q[0]) * 180 / Math.PI; if (brg === null) brg = want; let d = want - brg; d -= Math.round(d / 360) * 360; brg += d * (1 - Math.exp(-dt * 1.1)) }
+      let db = (brg ?? b0) - b0; db -= Math.round(db / 360) * 360; map.jumpTo({ center: [c0.lng + (q[1] - c0.lng) * e, c0.lat + (q[0] - c0.lat) * e], zoom: z0 + (zoom - z0) * e, pitch: p0 + (66 - p0) * e, bearing: b0 + db * e });
+      if (t >= 1) return halt(); requestAnimationFrame(step) }; requestAnimationFrame(step) }
+  function halt() { const f = flying; flying = null; if (f && f.done) f.done() }
+
+  /* ---- look ---- */
+  const dark = () => matchMedia('(prefers-color-scheme:dark)').matches;
+  function setStyle(s, slope = steep) { style = s; steep = slope; if (!ready) return; const v = (l, on) => map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none');
+    v('topo', s === 'topo'); v('aerial', s === 'aerial'); v('relief', true); v('shade', s === 'terrain'); v('rivers', s === 'terrain'); v('steep', slope); map.setPaintProperty('sea', 'background-color', s === 'topo' ? '#c8e6f5' : dark() ? '#0b2833' : '#9fd0de'); map.getContainer().dataset.base = s; declutter() }
+  function setEx(v) { exag = v; if (ready) map.setTerrain({ source: 'dem', exaggeration: v }) }
+  function setKey(k) { try { k ? localStorage.setItem(KEY, k) : localStorage.removeItem(KEY) } catch {} keyBad = ''; if (ready) for (const l of ['topo', 'aerial']) map.getSource(l).setTiles([`linz://${l}/{z}/{x}/{y}`]) }
+
+  /* ---- saving an area for offline ---- */
+  function planSave(pts, l) { const out = []; for (let z = 7; z <= MAXZ[l === 'aerial' ? 'aerial' : 'topo']; z++) for (const k of cover(pts, z, z > 13 ? 1.5 : 3)) out.push([l, z, ...k.split('/').map(Number)]);
+    for (let z = 5; z <= 11; z++) for (const k of cover(pts, z, 5)) if (have[z]?.has(k)) out.push(['dem', z, ...k.split('/').map(Number)]); return out }
+  async function saveArea(list, tick, stopped) { const c = await store('tripr-maps'); if (!c) throw Error('storage'); navigator.storage?.persist?.().catch(() => {}); let n = 0, bad = 0, i = 0;
+    const one = async () => { while (i < list.length && !stopped()) { const [l, z, x, y] = list[i++];
+      try { if (l === 'dem') await demBytes(z, x, y); else if (!await c.match(saved(l, z, x, y))) { const r = await linzTile(l, z, x, y); if (r) await c.put(saved(l, z, x, y), r); else if (keyBad) throw Error('key'); await new Promise(r => setTimeout(r, 380)) } } catch (e) { bad++; if (e.name === 'QuotaExceededError') throw e; if (bad > 40) throw Error('network') }
+      tick(++n, list.length) } }; await Promise.all(Array.from({ length: 6 }, one)); return bad }
+
+  async function start() {
+    if (!window.maplibregl) throw Error('library'); have = Object.fromEntries(Object.entries(await (await fetch('dem/index.json')).json()).map(([z, l]) => [z, new Set(l)])); protocols();
+    const ras = (n, max, extra = {}) => ({ type: 'raster', tiles: [n], tileSize: 256, maxzoom: max, bounds: [166, -47.6, 179, -34], ...extra }), LZ = '© <a href="https://www.linz.govt.nz/linz-copyright" target="_blank" rel="noopener">LINZ CC BY 4.0</a>';
+    map = new maplibregl.Map({ container: 'map', maxPitch: 80, minZoom: 3.5, maxZoom: 18, attributionControl: false, maxBounds: [[155, -52], [190, -29]], bounds: NZ, fitBoundsOptions: { padding: 24 }, dragRotate: true, touchPitch: true, fadeDuration: 150, style: { version: 8, sources: {
+      dem: { type: 'raster-dem', tiles: ['dem://{z}/{x}/{y}'], tileSize: 256, minzoom: 4, maxzoom: 11, encoding: 'terrarium' }, shade: { type: 'raster-dem', tiles: ['dem://{z}/{x}/{y}'], tileSize: 256, minzoom: 4, maxzoom: 11, encoding: 'terrarium' },
+      relief: ras('relief://{z}/{x}/{y}', 11, { minzoom: 4, attribution: LZ + ' · Lakes © OpenStreetMap' }), steep: ras('slope://{z}/{x}/{y}', 11, { minzoom: 8 }), topo: ras('linz://topo/{z}/{x}/{y}', MAXZ.topo, { minzoom: 5, attribution: LZ }), aerial: ras('linz://aerial/{z}/{x}/{y}', MAXZ.aerial, { minzoom: 5, attribution: LZ + ' <a href="https://www.linz.govt.nz/data/linz-data/linz-basemaps/data-attribution" target="_blank" rel="noopener">imagery contributors</a>' }),
+      rivers: { type: 'geojson', data: 'rivers.json' }, routes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } }, layers: [
+      { id: 'sea', type: 'background', paint: { 'background-color': '#c8e6f5' } }, { id: 'relief', type: 'raster', source: 'relief' }, { id: 'aerial', type: 'raster', source: 'aerial', layout: { visibility: 'none' } }, { id: 'topo', type: 'raster', source: 'topo' },
+      { id: 'shade', type: 'hillshade', source: 'shade', layout: { visibility: 'none' }, paint: { 'hillshade-exaggeration': .8, 'hillshade-shadow-color': '#2c3550' } }, { id: 'steep', type: 'raster', source: 'steep', layout: { visibility: 'none' } },
+      { id: 'rivers', type: 'line', source: 'rivers', layout: { visibility: 'none', 'line-join': 'round' }, paint: { 'line-color': '#3f9cc4', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'c'], 1], 1, .3], 12, ['case', ['==', ['get', 'c'], 1], 4, 2]] } },
+      { id: 'case', type: 'line', source: 'routes', layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'sel'] }, paint: { 'line-color': '#0a3626', 'line-width': ['+', ['get', 'w'], 3] } },
+      { id: 'route', type: 'line', source: 'routes', layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'sel'] }, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'] } }] } });
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left'); map.addControl(new maplibregl.ScaleControl({ maxWidth: 90 }), 'bottom-left');
+    const geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }); map.addControl(geo, 'bottom-right'); api.locate = () => geo.trigger(); geo.on('error', e => onKey(e.code === 1 ? 'gps-denied' : 'gps'));
+    await new Promise((ok, no) => { map.once('style.load', ok); setTimeout(() => no(Error('timeout')), 20000) }); ready = true; map.on('error', () => {});
+    map.setTerrain({ source: 'dem', exaggeration: exag }); map.setSky({ 'sky-color': '#7fb6d6', 'horizon-color': '#dfeef4', 'fog-color': '#dfeef4', 'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85 });
+    for (const [n, la, lo, r, pk] of PLACES) { const e = document.createElement('span'); e.className = 'pl' + (pk ? ' pk' : ''); e.textContent = n; new maplibregl.Marker({ element: e, opacityWhenCovered: 0 }).setLngLat([lo, la]).addTo(map); places.push({ n, r, e, at: [lo, la] }) }
+    map.on('move', () => { const sc = $('.maplibregl-ctrl-scale'); if (sc) sc.style.visibility = /NaN/.test(sc.textContent) ? 'hidden' : ''; declutter(); onTurn(-map.getBearing() * Math.PI / 180) }); map.on('moveend', declutter); map.on('resize', declutter); for (const e of ['mousedown', 'touchstart', 'wheel']) map.on(e, halt);
+    map.on('click', e => { const q = [e.lngLat.lat, e.lngLat.lng]; if (onTap) return onTap(q); const r = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ['case'] })[0]; if (r) onPin(r.properties.key) });
+    map.on('mousemove', e => map.getCanvas().style.cursor = onTap ? 'crosshair' : ''); new ResizeObserver(() => map.resize()).observe($('#map'));
+    setStyle(style, steep); setItems(items); onTurn(0);
+  }
+  const api = { start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
+    get view() { return { p: map.getPitch(), b: map.getBearing(), z: map.getZoom() } }, get map() { return map }, set onPin(f) { onPin = f }, set onTap(f) { onTap = f }, set onTurn(f) { onTurn = f }, set onDetail(f) { onDetail = f }, set onKey(f) { onKey = f }, set onDrag(f) { onDrag = f } };
+  return api;
+})();

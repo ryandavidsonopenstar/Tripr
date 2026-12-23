@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en-NZ"><head><meta charset="utf-8">
+<title>Tripr</title>
+<meta name="description" content="Plan hiking, biking and rafting trips on a 3D map of New Zealand.">
+<meta name="theme-color" content="#0a3626"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Tripr"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--sea:light-dark(#9fd0de,#0b2833);--place:light-dark(#10262b,#e4f0ee);--halo:light-dark(#ffffffcc,#081c24cc);--panel:light-dark(#104a35,#0b3325);--deep:light-dark(#0a3626,#072318);--line:#ffffff2e;--ink:#fff;--soft:#c5dccf;--hike:#ff7a4d;--bike:#ffd23f;--raft:#5fcbff;--multi:#ffffff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--sea);color:var(--ink);font:16px/1.45 Overpass,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px;padding:0 14px;border-radius:6px;font-weight:600}
+:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#app{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 392px}
+@media(max-width:799px){#app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 47%}#app.low{grid-template-rows:minmax(0,1fr) 62px}#app.draw{grid-template-rows:minmax(0,1fr) 0}}
+</style></head><body>
+<div id="app">
+<style>
+#stage{position:relative;overflow:hidden;background:var(--sea)}
+#stage canvas{position:absolute;inset:0;display:block;touch-action:none;outline-offset:-3px}
+#map{position:absolute;inset:0;z-index:0;background:var(--sea)}
+#map .maplibregl-ctrl-group{display:none}.maplibregl-ctrl-attrib{color:#222;font-size:12px}
+.maplibregl-ctrl-scale{font-size:12px}
+[data-base=aerial] .pl{color:#fff;text-shadow:0 0 3px #000,0 0 5px #000}.pl{pointer-events:none;color:var(--place);font-size:13px;font-weight:600;line-height:1;text-shadow:0 0 3px var(--halo),0 0 3px var(--halo),0 0 5px var(--halo)}
+.pl.pk{font-weight:400}
+.pin{pointer-events:auto;min-height:0;padding:0;display:flex;align-items:center;gap:6px;height:30px;cursor:pointer}
+.pin i{flex:none;width:30px;height:30px;display:grid;place-items:center}
+.pin i::before{content:"";width:18px;height:18px;border-radius:50%;background:var(--c);border:4px solid #0a3626;box-shadow:0 0 0 1.5px #fff}
+.pin.idea i::before{width:11px;height:11px;border-width:2px;box-shadow:none}
+.pin.sel i::before{width:24px;height:24px}
+.pin span{background:#0a3626;color:#fff;font-size:14px;line-height:1;padding:6px 8px 4px;border-radius:4px;margin-left:-4px}
+.pin.nolab span{display:none}
+.vx{width:12px;height:12px;border-radius:50%;background:#fff;cursor:grab;border:3px solid #0a3626}
+#stage>:not(#map){z-index:6}
+#chips{position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top,0px));right:68px;display:flex;flex-wrap:wrap;gap:6px}
+#chips button{background:#0a3626;color:#fff;padding:0 12px 0 10px;display:flex;align-items:center;gap:7px;font-size:15px}
+#chips button::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--c)}
+#chips button[aria-pressed=false]{background:#0a3626a6;color:#ffffffb8;text-decoration:line-through}
+#chips button[aria-pressed=false]::before{background:none;box-shadow:inset 0 0 0 2px var(--c)}
+@media(max-width:480px){#chips{right:60px;gap:4px}#chips button{padding:0 8px;gap:5px;font-size:14px}}
+.draw .pin{pointer-events:none}
+.pin{touch-action:none}#stage{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#chips hr{flex-basis:100%;height:0;margin:0;border:0}
+#chips [data-l]::before{border-radius:3px;background:none;border:2px solid #ffd23f;width:14px;height:14px}
+#chips [data-l][aria-pressed=true]::before{background:#ffd23f}
+#chips [data-l][aria-pressed=false]::before{box-shadow:none}
+#tools{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top,0px));display:grid;gap:6px}
+#tools button{width:44px;padding:0;background:#0a3626;display:grid;place-items:center}
+#tools svg,.ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#relief{position:absolute;right:62px;top:calc(12px + env(safe-area-inset-top,0px));background:#0a3626;border-radius:6px;padding:10px 12px;width:min(252px,calc(100% - 74px));max-height:calc(100% - 24px);overflow:auto;z-index:3!important}
+#relief fieldset{border:0;padding:0;margin:0 0 8px;display:grid;gap:4px}#relief button{width:100%;text-align:left;padding:0 10px}#relief button[aria-pressed=true]{background:#ffd23f;color:#10261b}#relief p{font-size:14px;line-height:1.35;margin:4px 0 8px}#relief i{display:inline-block;width:12px;height:12px;margin:0 5px 0 0;border-radius:2px}#relief p span{white-space:nowrap;margin-right:10px}#tilt{font-size:16px}
+input[type=range]{width:100%;accent-color:#ffd23f;height:30px}
+#bar{position:absolute;left:12px;right:12px;bottom:12px;background:#0a3626;border-radius:8px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;max-width:560px}
+#bar p{margin:0;flex:1 1 200px}
+.y{background:#ffd23f!important;color:#10261b}
+#load{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:var(--place);font-weight:600;padding:24px;pointer-events:none}
+#cred{position:absolute;left:12px;right:12px;line-height:1.2;bottom:6px;font-size:13px;color:var(--place);opacity:.75;margin:0;pointer-events:none}
+#toast button{flex:none;white-space:nowrap}
+#toast{position:absolute;left:12px;bottom:32px;background:#0a3626;border-radius:8px;padding:2px 4px 2px 14px;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px)}
+</style>
+<section id="stage" aria-label="3D map of New Zealand">
+<div id="map"></div>
+<p id="load">Loading the map…</p>
+<div id="chips" role="group" aria-label="Show activities"></div>
+<div id="tools">
+<button id="zin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+<button id="zout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+<button id="home" aria-label="Show all of New Zealand, north up"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+<button id="hill" aria-label="Map type" aria-expanded="false" aria-controls="relief"><svg viewBox="0 0 24 24"><path d="M3 9l9-5 9 5-9 5zM3 14l9 5 9-5"/></svg></button>
+<button id="tilt" aria-label="Switch to top-down view">2D</button>
+<button id="me" aria-label="Show where I am"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></button>
+<button id="north" aria-label="Turn the map back to north" hidden><svg viewBox="0 0 24 24"><path d="M12 2l5 10H7z" fill="#ff7a4d" stroke="#ff7a4d"/><path d="M12 22l5-10H7z"/></svg></button>
+</div>
+<div id="relief" role="group" aria-label="Map type" hidden><fieldset id="styles"><button data-s="topo">Topo50</button><button data-s="aerial">Aerial</button><button data-s="terrain">Terrain</button><button data-s="steep">Steepness overlay</button></fieldset>
+<p id="steep" hidden><span><i style="background:#fce059"></i>25–30°</span><span><i style="background:#f58f2e"></i>30–35°</span><span><i style="background:#d42e2b"></i>35–45°</span><span><i style="background:#732980"></i>45°+</span><br>Based on 80 m terrain. Short steep bits won't show, so don't use it to judge avalanche risk.</p>
+<label>Hill height <output id="exo"></output><input id="ex" type="range" min="1" max="3" step="0.25" value="1.5"></label></div>
+<div id="bar" hidden></div>
+<div id="toast" role="status" hidden></div>
+</section>
+<style>
+#panel{background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+#head{background:var(--deep);padding:0 8px 0 16px;display:flex;align-items:center;min-height:62px;flex:none;gap:4px}
+h1{font-size:23px;font-weight:800;line-height:1;margin:4px auto 0 0}
+#head button{padding:0 11px}
+#head [aria-selected=true]{background:#ffd23f;color:#10261b}
+#grip{display:none}
+@media(max-width:799px){#grip{display:block}h1{font-size:19px}#grip svg{transition:transform .2s;display:block}.low #grip svg{transform:rotate(180deg)}}
+#body{overflow-y:auto;overscroll-behavior:contain;padding:14px 16px calc(28px + env(safe-area-inset-bottom,0px));flex:1}
+#body h2{font-size:28px;line-height:1.05;font-weight:800;margin:2px 0 6px;text-wrap:balance}
+#body h3{font-size:17px;font-weight:800;margin:22px 0 6px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 auto}
+input:not([type=range],[type=checkbox],[type=file]),select,textarea{width:100%;min-height:44px;background:var(--deep);border:1px solid #ffffff4d;border-radius:6px;padding:8px 10px;font-size:16px}
+option{background:#0a3626;color:#fff}
+textarea{min-height:96px;resize:vertical}
+::placeholder{color:#b4cfc0;opacity:1}
+label.f{display:block;font-size:14px;color:var(--soft)}label.f>*{margin-top:3px;color:#fff}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.b{background:var(--deep);border:1px solid #ffffff4d}
+ul{list-style:none;margin:0;padding:0}
+.it{display:flex;width:100%;text-align:left;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line);border-radius:0;font-weight:400}
+.it::before{content:"";flex:none;width:14px;height:14px;margin-top:3px;border-radius:50%;background:var(--c)}
+.it b{display:block;font-size:18px;line-height:1.2}.it small{font-size:14px;color:var(--soft)}
+.it em{flex:none;margin-left:auto;font-style:normal;font-weight:600;font-size:14px;white-space:nowrap;padding-top:2px}
+.it.done b{text-decoration:line-through;text-decoration-thickness:1px}
+#year{margin:2px 0 14px}.mo{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));font-size:13px;color:var(--soft)}
+.mo span{border-left:1px solid var(--line);padding-left:4px;height:22px}
+.tl{position:relative;height:12px;margin-top:3px;background:#ffffff14;border-radius:2px}.tl i{position:absolute;top:0;bottom:0;min-width:7px;border-radius:2px;background:var(--c)}
+.st{display:flex;flex-wrap:wrap;gap:4px 22px;margin:10px 0}.st div{font-size:14px;color:var(--soft)}.st b{display:block;font-size:25px;line-height:1.1;font-weight:800;color:#fff}
+#prof{width:100%;height:92px;display:block;margin-top:6px}
+.td{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line)}.td label{flex:1;display:flex;gap:10px;align-items:center;min-height:44px}.td input{width:22px;height:22px;accent-color:#ffd23f;flex:none}.td :checked+span{color:var(--soft);text-decoration:line-through}
+.note{font-size:14px;color:var(--soft);margin:8px 0}
+.warn{background:#ffd23f;color:#10261b;padding:8px 12px;border-radius:6px;margin:0 0 12px;font-size:15px}
+a{color:#ffd23f}
+</style>
+<aside id="panel" aria-label="Trips">
+<div id="head"><h1>Tripr</h1><button id="t-trips" role="tab" aria-selected="true">Trips</button><button id="t-ideas" role="tab" aria-selected="false">Ideas</button><button id="grip" aria-label="Shrink or expand the list"><svg class="ic" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button></div>
+<div id="body"></div>
+</aside>
+</div>
+<input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml" hidden>
+<input type="file" id="restore" accept=".json,application/json" hidden>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="ideas.js"></script>
+<script src="store.js"></script>
+<script src="map.js"></script>
+<script src="app.js"></script>
+</body></html>
