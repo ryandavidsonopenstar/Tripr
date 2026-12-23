@@ -4,7 +4,7 @@ window.MAP = (() => {
   const $ = s => document.querySelector(s), NZ = [[166.2, -47.4], [178.7, -34.3]];
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
   const LINZ = 'https://basemaps.linz.govt.nz/v1/tiles/', LAYERS = { topo: 'topo-raster', aerial: 'aerial' }, KEY = 'tripr-linz-key';
-  const MAXZ = { topo: 15, aerial: 17 };
+  const MAXZ = { topo: 16, aerial: 17 }, SAVEZ = { topo: 15, aerial: 16 };
   let map, ready = false, onPin = () => {}, onTap = null, onTurn = () => {}, onDetail = () => {}, onKey = () => {}, onDrag = null, flying = null, style = 'topo', steep = false, exag = 1.5;
 
   /* ---- tile loading ---- */
@@ -141,7 +141,7 @@ window.MAP = (() => {
   function setKey(k) { try { k ? localStorage.setItem(KEY, k) : localStorage.removeItem(KEY) } catch {} keyBad = ''; if (ready) for (const l of ['topo', 'aerial']) map.getSource(l).setTiles([`linz://${l}/{z}/{x}/{y}`]) }
 
   /* ---- saving an area for offline ---- */
-  function planSave(pts, l) { const out = []; for (let z = 7; z <= MAXZ[l === 'aerial' ? 'aerial' : 'topo']; z++) for (const k of cover(pts, z, z > 13 ? 1.5 : 3)) out.push([l, z, ...k.split('/').map(Number)]);
+  function planSave(pts, l) { const out = []; for (let z = 7; z <= SAVEZ[l === 'aerial' ? 'aerial' : 'topo']; z++) for (const k of cover(pts, z, z > 13 ? 1.5 : 3)) out.push([l, z, ...k.split('/').map(Number)]);
     for (let z = 5; z <= 11; z++) for (const k of cover(pts, z, 5)) if (have[z]?.has(k)) out.push(['dem', z, ...k.split('/').map(Number)]); return out }
   async function saveArea(list, tick, stopped) { const c = await store('tripr-maps'); if (!c) throw Error('storage'); navigator.storage?.persist?.().catch(() => {}); let n = 0, bad = 0, i = 0;
     const one = async () => { while (i < list.length && !stopped()) { const [l, z, x, y] = list[i++];
