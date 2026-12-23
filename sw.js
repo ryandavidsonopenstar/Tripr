@@ -1,5 +1,5 @@
 // Keeps the app itself available with no signal. Map and terrain tiles are cached by map.js.
-const V = 'tripr-app-4', SHELL = ['./', 'index.html', 'app.js', 'map.js', 'store.js', 'config.js', 'ideas.js', 'rivers.json', 'dem/index.json', 'manifest.webmanifest', 'icon-192.png', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/supabase.js'];
+const V = 'tripr-app-5', SHELL = ['./', 'index.html', 'app.js', 'map.js', 'store.js', 'config.js', 'ideas.js', 'rivers.json', 'dem/index.json', 'manifest.webmanifest', 'icon-192.png', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/supabase.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('tripr-app-') && n !== V).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
