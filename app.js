@@ -70,7 +70,7 @@ function profile(p){
 function idea(i){
   body.innerHTML=`<button class="b" data-act="back">All ideas</button><h2 style="margin-top:14px">${esc(i.n)}</h2><div>${esc(i.r)}. Best ${esc(i.b)}.</div>${stats(i.p,i.km,i.d,i.t)}<p>${esc(i.x)}</p>
   <div class="row"><button class="y" data-act="take">Add to my trips</button>${i.p.length>1?'<button class="b" data-act="fly">Fly the route</button>':''}</div>
-  <p class="note">${i.p.length>1?'The line is estimated from the terrain, not surveyed, and the distance is approximate. Import a GPX once you have added it. ':''}Check track, hut and river conditions with DOC or an operator before you commit.</p>`;profile(i.p)}
+  <p class="note">${{track:'The line follows the track as mapped on LINZ Topo50. Tracks move and close, so check it is current. ',ride:'The line follows mapped tracks and roads, and can differ from the signposted trail. Use the official GPX to ride it. '}[i.s]||(i.p.length>1?'The river line is estimated from the terrain. ':'')}Check track, hut and river conditions with DOC or an operator before you commit.</p>`;profile(i.p)}
 function trip(t){
   const p=parse(t.path),o=(m,v)=>Object.entries(m).map(([k,n])=>`<option value="${k}"${k===v?' selected':''}>${n}</option>`).join('');
   body.innerHTML=`<div class="row"><button class="b" data-act="back">All trips</button><button class="b" data-act="del">Delete</button></div>
