@@ -146,17 +146,39 @@ window.MAP = (() => {
   function show(pts) { if (!pts.length) return; halt(); prep(pts); const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend([p[1], p[0]])); const c = map.cameraForBounds(b, { padding: { top: 120, bottom: 50, left: 40, right: 130 }, maxZoom: 13 }) || {};
     const o = { center: c.center, zoom: Math.min(13, (c.zoom ?? 12)), pitch: 45, bearing: 0 }; calm.matches ? map.jumpTo(o) : map.flyTo({ ...o, duration: 1800 }) }
   const KM = (a, b) => 111.2 * Math.hypot(b[0] - a[0], (b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180));
-  function fly(P, done) {
-    halt(); map.stop(); const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + KM(P[i - 1], P[i])); const L = cum[cum.length - 1]; if (L < .2) return done && done();
+  /* Fly-through. The whole flight path is worked out first and smoothed, so the camera glides over the hills
+     and doesn't follow every bump. Heights here are km above sea level, including the hill-height setting. */
+  const blur = (a, w) => { w = Math.max(1, Math.round(w)); let v = a; for (let p = 0; p < 3; p++) { const n = v.length, o = new Float64Array(n); let s = 0; for (let i = -w; i <= w; i++) s += v[Math.max(0, Math.min(n - 1, i))]; for (let i = 0; i < n; i++) { o[i] = s / (2 * w + 1); s += v[Math.min(n - 1, i + w + 1)] - v[Math.max(0, i - w)] } v = o } return v };
+  const crest = (a, w) => { w = Math.max(1, Math.round(w)); const n = a.length, o = new Float64Array(n), q = []; for (let i = 0, r = 0; i < n; i++) { while (r < n && r <= i + w) { while (q.length && a[q[q.length - 1]] <= a[r]) q.pop(); q.push(r++) } while (q[0] < i - w) q.shift(); o[i] = a[q[0]] } return o };
+  function flightPlan(P) {
+    const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + KM(P[i - 1], P[i])); const L = cum[cum.length - 1], N = Math.max(240, Math.min(3000, Math.ceil(L / .04))), ds = L / N, D = Math.max(3.5, Math.min(14, 3 + L * .1)), win = Math.max(.25, Math.min(2.5, L * .02));
     const pt = d => { d = Math.max(0, Math.min(L, d)); let a = 1, b = P.length - 1; while (a < b) { const m = a + b >> 1; cum[m] < d ? a = m + 1 : b = m } const f = (d - cum[a - 1]) / ((cum[a] - cum[a - 1]) || 1); return [P[a - 1][0] + (P[a][0] - P[a - 1][0]) * f, P[a - 1][1] + (P[a][1] - P[a - 1][1]) * f] };
-    const win = Math.min(4, Math.max(.4, L * .03)), avg = d => { let x = 0, y = 0; for (let k = -3; k <= 3; k++) { const q = pt(d + k * win / 3); x += q[0] / 7; y += q[1] / 7 } return [x, y] };
-    const ms = Math.min(90000, Math.max(12000, L * 900)), zoom = Math.max(11.6, Math.min(14, 14.6 - Math.log2(1 + L / 12))), c0 = map.getCenter(), z0 = map.getZoom(), p0 = map.getPitch(), t0 = performance.now(); let brg = null, b0 = map.getBearing(), last = t0;
-    const f = { done }; flying = f; if (calm.matches) { flying = null; return done && done() }
-    const step = n => { if (flying !== f) return; const lead = Math.min(1, (n - t0) / 2200), e = lead * lead * (3 - 2 * lead), t = Math.max(0, Math.min(1, (n - t0 - 1500) / ms)), q = avg(t * L), a = avg(t * L + win * 1.6), dt = Math.min(.1, (n - last) / 1000); last = n;
-      if (KM(q, a) > .02) { const want = Math.atan2((a[1] - q[1]) * Math.cos(q[0] * Math.PI / 180), a[0] - q[0]) * 180 / Math.PI; if (brg === null) brg = want; let d = want - brg; d -= Math.round(d / 360) * 360; brg += d * (1 - Math.exp(-dt * 1.1)) }
-      let db = (brg ?? b0) - b0; db -= Math.round(db / 360) * 360; map.jumpTo({ center: [c0.lng + (q[1] - c0.lng) * e, c0.lat + (q[0] - c0.lat) * e], zoom: z0 + (zoom - z0) * e, pitch: p0 + (66 - p0) * e, bearing: b0 + db * e });
-      if (t >= 1) return halt(); requestAnimationFrame(step) }; requestAnimationFrame(step) }
-  function halt() { const f = flying; flying = null; if (f && f.done) f.done() }
+    const at = Array.from({ length: N + 1 }, (_, i) => pt(i * ds)), la = blur(at.map(p => p[0]), win / ds / 2), lo = blur(at.map(p => p[1]), win / ds / 2), cos = Math.cos(P[0][0] * Math.PI / 180), n1 = Math.max(1, Math.round(win / ds));
+    const turn = new Float64Array(N + 1); for (let i = 0; i <= N; i++) { const a = Math.max(0, i - n1), b = Math.min(N, i + n1), y = la[b] - la[a], x = (lo[b] - lo[a]) * cos; let v = Math.hypot(x, y) * 111 > .02 ? Math.atan2(x, y) : i ? turn[i - 1] : 0; if (i) v -= Math.round((v - turn[i - 1]) / (2 * Math.PI)) * 2 * Math.PI; turn[i] = v }
+    const dir = blur(turn, Math.max(win * 1.6, D * .22) / ds), back = D * .86, up = D * .5, gnd = (a, o) => height(a, o) * exag / 1000, tz = blur(at.map((_, i) => gnd(la[i], lo[i])), Math.max(1, D * .3) / ds), cla = new Float64Array(N + 1), clo = new Float64Array(N + 1), need = new Float64Array(N + 1);
+    for (let i = 0; i <= N; i++) { cla[i] = la[i] - back * Math.cos(dir[i]) / 111.2; clo[i] = lo[i] - back * Math.sin(dir[i]) / (111.2 * cos); let z = Math.max(tz[i] + up, gnd(cla[i], clo[i]) + .12 + D * .03);
+      for (const f of [.2, .4, .6, .75]) z = Math.max(z, (gnd(cla[i] + (la[i] - cla[i]) * f, clo[i] + (lo[i] - clo[i]) * f) + .05 - tz[i] * f) / (1 - f)); need[i] = Math.min(z, Math.max(tz[i] + D * 1.1, gnd(cla[i], clo[i]) + .2)) }
+    const w = D * .45 / ds, cz = blur(crest(need, w), w / 2.2), mix = (a, x) => { const i = Math.min(N - 1, x | 0), f = x - i; return a[i] + (a[i + 1] - a[i]) * f };
+    return { L, D, pt, ms: Math.min(100000, Math.max(14000, L * 950)), pose: t => { const x = t * N; return [mix(clo, x), mix(cla, x), mix(cz, x), mix(lo, x), mix(la, x), mix(tz, x)] } } }
+  const camera = c => map.jumpTo(map.calculateCameraOptionsFromTo(new maplibregl.LngLat(c[0], c[1]), c[2] * 1000, new maplibregl.LngLat(c[3], c[4]), c[5] * 1000));
+  async function fly(P, done, tick = () => {}) {
+    halt(); map.stop(); let L0 = 0; for (let i = 1; i < P.length; i++) L0 += KM(P[i - 1], P[i]); if (L0 < .2) return done && done();
+    const f = flying = { done, t: 0, play: !calm.matches, speed: 0 };
+    await Promise.all(cover(P, ZH, 9).slice(0, 78).map(k => grid(ZH, ...k.split('/').map(Number)).catch(() => {}))); if (flying !== f) return;
+    const plan = flightPlan(P), tr = map.transform, c = map.getCenter(), g = tr.getCameraLngLat(), from = [g.lng, g.lat, tr.getCameraAltitude() / 1000, c.lng, c.lat, (tr.elevation || 0) / 1000];
+    const e = document.createElement('i'); e.className = 'here'; f.mark = marker({ element: e }).setLngLat([P[0][1], P[0][0]]).addTo(map); map.setCenterClampedToGround(false);
+    const t0 = performance.now(), LEAD = calm.matches ? 1 : 2600; let last = t0; f.dirty = true;
+    const step = n => { if (flying !== f) return; const dt = Math.min(60, n - last), lead = Math.min(1, (n - t0) / LEAD), k = lead * lead * lead * (lead * (6 * lead - 15) + 10); last = n;
+      const go = f.play && lead > .55 && f.t < 1 ? 1 : 0; f.speed += (go - f.speed) * (1 - Math.exp(-dt / 450)); if (f.speed > .002 && f.t < 1) f.t = Math.min(1, f.t + dt / plan.ms * f.speed);
+      if (lead < 1 || f.speed > .002 || f.dirty) { f.dirty = false; const p = plan.pose(f.t); camera(lead < 1 ? p.map((v, i) => i === 2 ? Math.exp(Math.log(Math.max(.05, from[2])) * (1 - k) + Math.log(Math.max(.05, v)) * k) : from[i] + (v - from[i]) * k) : p); const q = plan.pt(f.t * plan.L); f.mark.setLngLat([q[1], q[0]]); tick(f.t, plan.L, q) }
+      if (f.t >= 1 && f.play) { f.hold = f.hold || n; if (n - f.hold > 1200) return halt() } else f.hold = 0; requestAnimationFrame(step) }; requestAnimationFrame(step) }
+  /* Hand the view back without a jump: keep the camera where it is and move the map's centre along the line of sight onto the ground. */
+  function land() { const tr = map.transform, g = tr.getCameraLngLat(), z = tr.getCameraAltitude(), c = map.getCenter(), b = tr.elevation || 0, gap = f => { const la = g.lat + (c.lat - g.lat) * f, lo = g.lng + (c.lng - g.lng) * f; return z + (b - z) * f - height(la, lo) * exag };
+    let f = .02; while (f < 4 && gap(f) > 0) f += .02; if (f >= 4) return; let lo = f - .02, hi = f; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; gap(m) > 0 ? lo = m : hi = m }
+    camera([g.lng, g.lat, z / 1000, g.lng + (c.lng - g.lng) * hi, g.lat + (c.lat - g.lat) * hi, (z + (b - z) * hi) / 1000]) }
+  function halt() { const f = flying; flying = null; if (!f) return; if (f.mark) { f.mark.remove(); land(); map.setCenterClampedToGround(true) } if (f.done) f.done() }
+  function flySeek(t) { if (flying) { flying.t = Math.max(0, Math.min(1, t)); flying.dirty = true; flying.hold = 0 } }
+  function flyPause() { if (!flying) return false; if (flying.t >= 1) { flySeek(0); flying.play = true } else flying.play = !flying.play; return flying.play }
 
   /* ---- look ---- */
   const dark = () => matchMedia('(prefers-color-scheme:dark)').matches;
@@ -198,7 +220,7 @@ window.MAP = (() => {
     map.on('mousemove', e => map.getCanvas().style.cursor = onTap ? 'crosshair' : ''); new ResizeObserver(() => map.resize()).observe($('#map'));
     setStyle(style, steep); setItems(items); onTurn(0);
   }
-  const api = { orbit, setFree, set onStroke(f) { onStroke = f }, start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
+  const api = { orbit, flySeek, flyPause, setFree, set onStroke(f) { onStroke = f }, start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
     get view() { return { p: map.getPitch(), b: map.getBearing(), z: map.getZoom() } }, get map() { return map }, set onPin(f) { onPin = f }, set onTap(f) { onTap = f }, set onTurn(f) { onTurn = f }, set onDetail(f) { onDetail = f }, set onKey(f) { onKey = f }, set onDrag(f) { onDrag = f } };
   return api;
 })();

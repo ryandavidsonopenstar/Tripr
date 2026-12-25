@@ -137,7 +137,7 @@ function startDraw(){flush();const t=cur();draw={id:t.id,pts:parse(t.path),hist:
   MAP.onStroke=(line,done)=>{if(!draw)return;const base=draw.base??=draw.pts;draw.pts=line?[...base,...line]:base;if(done){delete draw.base;if(line){draw.hist.push(base);drawBar()}else paint()}else paint()};
   MAP.setFree(free);drawBar();if(draw.pts.length)requestAnimationFrame(()=>requestAnimationFrame(()=>MAP.show(draw.pts)))}
 function endDraw(ok){const d=draw,t=trips.get(d.id);draw=null;MAP.onTap=null;MAP.onStroke=null;MAP.setFree(false);MAP.setVerts([]);bar.hidden=true;app.classList.remove('draw');if(ok&&t){const pts=d.pts.some(p=>p[2]==null)?d.pts.map(p=>[p[0],p[1]]):d.pts;put({...t,path:pack(pts)})}refresh()}
-bar.onclick=e=>{const a=e.target.dataset.d;if(!a)return;if(a==='stop')return MAP.halt();if(a==='undo'){if(draw.hist.length)draw.pts=draw.hist.pop()}else if(a==='clear')step([]);else if(a==='tap'||a==='free'){free=a==='free';MAP.setFree(free);try{localStorage.setItem(LS+'-free',free?1:0)}catch{}}else return endDraw(a==='ok');drawBar()};
+bar.onclick=e=>{const a=e.target.dataset.d;if(!a)return;if(a==='stop')return MAP.halt();if(a==='pause'){e.target.textContent=MAP.flyPause()?'Pause':'Play';return}if(a==='undo'){if(draw.hist.length)draw.pts=draw.hist.pop()}else if(a==='clear')step([]);else if(a==='tap'||a==='free'){free=a==='free';MAP.setFree(free);try{localStorage.setItem(LS+'-free',free?1:0)}catch{}}else return endDraw(a==='ok');drawBar()};
 
 /* ---- GPX ---- */
 function thin(p,max=700){ // Douglas-Peucker, loosening until it fits
@@ -156,7 +156,16 @@ async function saveGpx(){const t=cur(),x=`<?xml version="1.0" encoding="UTF-8"?>
 function give(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 
 /* ---- events ---- */
-function flyNow(){const p=open.startsWith('idea:')?IDEAS.find(i=>'idea:'+i.id===open).p:parse(cur().path);flush();app.classList.add('low');bar.innerHTML='<p>Flying the route. Touch the map to stop.</p><button class="y" data-d="stop">Stop</button>';bar.hidden=false;MAP.fly(p,()=>{if(!draw)bar.hidden=true;app.classList.remove('low')})}
+function flyNow(){const p=open.startsWith('idea:')?IDEAS.find(i=>'idea:'+i.id===open).p:parse(cur().path);flush();app.classList.add('low');
+  bar.innerHTML=`<p id="fl-t">Getting ready…</p><button class="b" data-d="pause" id="fl-p">Pause</button><button class="y" data-d="stop">Stop</button><div id="fl-s"><svg id="fl-g" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"></svg><i id="fl-d"></i><input id="fl-r" type="range" min="0" max="1000" value="0" aria-label="Position along the route"></div>`;bar.hidden=false;
+  let ys=null,shown=0;const has=p.every(q=>q[2]!=null),end=()=>{if(!draw)bar.hidden=true;app.classList.remove('low');$('#prof-now')?.remove()};
+  $('#fl-r').oninput=e=>MAP.flySeek(e.target.value/1000);
+  MAP.fly(p,end,(t,L,q)=>{if(!$('#fl-g'))return;
+    if(!ys){let cum=[0];for(let i=1;i<p.length;i++)cum.push(cum[i-1]+kmOf([p[i-1],p[i]]));const T=cum[cum.length-1]||1;ys=[];for(let i=0,j=1;i<=150;i++){const d=T*i/150;while(j<p.length-1&&cum[j]<d)j++;const f=Math.min(1,Math.max(0,(d-cum[j-1])/((cum[j]-cum[j-1])||1))),a=p[j-1],b=p[j];ys.push(has?a[2]+(b[2]-a[2])*f:MAP.height(a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f))}
+      const lo=Math.min(...ys),hi=Math.max(...ys,lo+120);ys.y=v=>37-(v-lo)/(hi-lo)*33;const w='M'+ys.map((v,i)=>`${i*2},${ys.y(v).toFixed(1)}`).join(' L');$('#fl-g').innerHTML=`<path d="${w} L300,40 L0,40Z" fill="#ffffff2b"/><path d="${w}" fill="none" stroke="#ffd23f" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
+    const x=t*150,i=Math.min(149,x|0),h=ys[i]+(ys[i+1]-ys[i])*(x-i),d=$('#fl-d');d.style.left=t*100+'%';d.style.top=ys.y(h)/40*100+'%';const r=$('#fl-r');if(document.activeElement!==r||!r.matches(':active'))r.value=t*1000;
+    const s=$('#prof');if(s&&s.viewBox.baseVal){let l=$('#prof-now');if(!l){l=document.createElementNS('http://www.w3.org/2000/svg','line');l.id='prof-now';l.setAttribute('y1',18);l.setAttribute('y2',92);l.setAttribute('stroke','#fff');l.setAttribute('stroke-width',2);s.append(l)}const X=t*s.viewBox.baseVal.width;l.setAttribute('x1',X);l.setAttribute('x2',X)}
+    const n=performance.now();if(n-shown>120||t===1||t===0){shown=n;$('#fl-t').textContent=`${(t*L).toFixed(1)} of ${L.toFixed(1)} km, ${(Math.round(h/10)*10).toLocaleString('en-NZ')} m`}})}
 body.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
   if(b.dataset.open)return go(b.dataset.open);
   if(b.dataset.rm){const t=cur(),n=save(t,{todo:t.todo.filter((_,i)=>i!=b.dataset.rm)});return todos(n)}

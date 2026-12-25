@@ -62,7 +62,9 @@ button{cursor:pointer;border:0;background:none;min-height:44px;padding:0 14px;bo
 #relief fieldset{border:0;padding:0;margin:0 0 8px;display:grid;gap:4px}#relief button{width:100%;text-align:left;padding:0 10px}#relief button[aria-pressed=true]{background:#ffd23f;color:#10261b}#relief p{font-size:14px;line-height:1.35;margin:4px 0 8px}#relief i{display:inline-block;width:12px;height:12px;margin:0 5px 0 0;border-radius:2px}#relief p span{white-space:nowrap;margin-right:10px}#tilt{font-size:16px}
 input[type=range]{width:100%;accent-color:#ffd23f;height:30px}
 #bar{position:absolute;left:12px;right:12px;bottom:12px;background:#0a3626;border-radius:8px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;max-width:560px}
-#bar p{margin:0;flex:1 1 200px}
+#bar p{margin:0;flex:1 1 160px}#fl-t{font-weight:600;font-variant-numeric:tabular-nums}
+#fl-s{position:relative;flex:1 1 100%;height:52px;margin:2px 6px 0}#fl-g{position:absolute;inset:0;width:100%;height:100%;overflow:visible}#fl-d{position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;background:#ff7a4d;border:3px solid #fff;pointer-events:none}#fl-r{position:absolute;left:-8px;right:-8px;width:calc(100% + 16px);top:0;height:52px;margin:0;opacity:0;cursor:pointer}#fl-r:focus-visible{opacity:.35}
+.here{width:22px;height:22px;border-radius:50%;background:#ff3d2e;border:4px solid #fff;box-shadow:0 0 0 2px #0a3626,0 2px 10px #000a;z-index:9;pointer-events:none}.here::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:3px solid #ff3d2e;animation:here 1.6s ease-out infinite}@keyframes here{from{transform:scale(.45);opacity:.9}to{transform:scale(1.15);opacity:0}}
 .y{background:#ffd23f!important;color:#10261b}
 #load{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:var(--place);font-weight:600;padding:24px;pointer-events:none}
 #cred{position:absolute;left:12px;right:12px;line-height:1.2;bottom:6px;font-size:13px;color:var(--place);opacity:.75;margin:0;pointer-events:none}
