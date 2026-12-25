@@ -105,6 +105,15 @@ window.MAP = (() => {
     for (const [k, p] of pins) if (!seen.has(k)) { p.m.remove(); pins.delete(k) }
     map.getSource('routes')?.setData({ type: 'FeatureCollection', features: list.filter(i => i.pts.length > 1).map(line) }); declutter();
   }
+  /* freehand drawing: one finger or the mouse button draws, a second finger hands the gesture back to the map */
+  let free = false, stroke = null, onStroke = null, sq = 0;
+  function setFree(on) { free = on; stroke = null; if (!ready) return; for (const h of ['dragPan', 'boxZoom', 'doubleClickZoom']) on ? map[h].disable() : map[h].enable(); $('#map').classList.toggle('free', on) }
+  function strokes() {
+    const down = e => { if (!free || !onStroke) return; const n = e.originalEvent.touches?.length || 1; if (n > 1) { if (stroke?.pts.length) onStroke(null, true); stroke = null; return } if (e.originalEvent.button) return; stroke = { at: e.point, first: [e.lngLat.lat, e.lngLat.lng], pts: [] } };
+    const move = e => { if (!stroke || (e.originalEvent.touches?.length || 1) > 1) return; const d = Math.hypot(e.point.x - stroke.at.x, e.point.y - stroke.at.y); if (d < (stroke.pts.length ? 9 : 6)) return; if (!stroke.pts.length) stroke.pts.push(stroke.first); stroke.at = e.point; stroke.pts.push([e.lngLat.lat, e.lngLat.lng]); if (!sq) sq = requestAnimationFrame(() => { sq = 0; if (stroke) onStroke?.(stroke.pts, false) }) };
+    const up = () => { const s = stroke; stroke = null; if (s && s.pts.length > 1) onStroke?.(s.pts, true) };
+    map.on('mousedown', down); map.on('touchstart', down); map.on('mousemove', move); map.on('touchmove', move); map.on('touchcancel', up); map.on('touchend', up); addEventListener('mouseup', up);
+  }
   function setVerts(pts) { // draggable points while drawing
     while (verts.length > (pts?.length || 0)) verts.pop().remove();
     (pts || []).forEach((p, i) => { if (verts[i]) return verts[i].setLngLat([p[1], p[0]]); const e = document.createElement('i'); e.className = 'vx'; const m = new maplibregl.Marker({ element: e, draggable: true }).setLngLat([p[1], p[0]]).addTo(map);
@@ -166,11 +175,12 @@ window.MAP = (() => {
     map.setTerrain({ source: 'dem', exaggeration: exag }); map.setSky({ 'sky-color': '#7fb6d6', 'horizon-color': '#dfeef4', 'fog-color': '#dfeef4', 'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85 });
     for (const [n, la, lo, r, pk] of PLACES) { const e = document.createElement('span'); e.className = 'pl' + (pk ? ' pk' : ''); e.textContent = n; new maplibregl.Marker({ element: e, opacityWhenCovered: 0 }).setLngLat([lo, la]).addTo(map); places.push({ n, r, e, at: [lo, la] }) }
     map.on('move', () => { const sc = $('.maplibregl-ctrl-scale'); if (sc) sc.style.visibility = /NaN/.test(sc.textContent) ? 'hidden' : ''; declutter(); onTurn(-map.getBearing() * Math.PI / 180) }); map.on('moveend', declutter); map.on('resize', declutter); for (const e of ['mousedown', 'touchstart', 'wheel']) map.on(e, halt);
+    strokes();
     map.on('click', e => { const q = [e.lngLat.lat, e.lngLat.lng]; if (onTap) return onTap(q); const r = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ['case'] })[0]; if (r) onPin(r.properties.key) });
     map.on('mousemove', e => map.getCanvas().style.cursor = onTap ? 'crosshair' : ''); new ResizeObserver(() => map.resize()).observe($('#map'));
     setStyle(style, steep); setItems(items); onTurn(0);
   }
-  const api = { start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
+  const api = { setFree, set onStroke(f) { onStroke = f }, start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
     get view() { return { p: map.getPitch(), b: map.getBearing(), z: map.getZoom() } }, get map() { return map }, set onPin(f) { onPin = f }, set onTap(f) { onTap = f }, set onTurn(f) { onTurn = f }, set onDetail(f) { onDetail = f }, set onKey(f) { onKey = f }, set onDrag(f) { onDrag = f } };
   return api;
 })();

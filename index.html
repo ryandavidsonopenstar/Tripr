@@ -37,6 +37,8 @@ button{cursor:pointer;border:0;background:none;min-height:44px;padding:0 14px;bo
 .pin.sel i::before{width:24px;height:24px}
 .pin span{background:#0a3626;color:#fff;font-size:14px;line-height:1;padding:6px 8px 4px;border-radius:4px;margin-left:-4px}
 .pin.nolab span{display:none}
+.vx::before{content:"";position:absolute;inset:-14px;border-radius:50%}.free .pin{pointer-events:none}
+.seg{display:flex;flex:1 1 100%;gap:4px;background:#072318;border-radius:6px;padding:3px}.seg button{flex:1;min-height:40px}.seg [aria-pressed=true]{background:#fff;color:#10261b}
 .vx{width:12px;height:12px;border-radius:50%;background:#fff;cursor:grab;border:3px solid #0a3626}
 #stage>:not(#map){z-index:6}
 #chips{position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top,0px));right:68px;display:flex;flex-wrap:wrap;gap:6px}

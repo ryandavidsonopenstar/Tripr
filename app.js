@@ -130,10 +130,14 @@ $('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(
 let tt=0;function toast(m,label,fn){const e=$('#toast');e.innerHTML=`<span></span><button></button>`;e.firstChild.textContent=m;const b=e.lastChild;b.textContent=label||'OK';b.onclick=()=>{e.hidden=true;fn&&fn()};e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,8000)}
 
 /* ---- drawing ---- */
-function drawBar(){const n=draw.pts.length;bar.innerHTML=`<p>${n?n>1?`${n} points, about ${Math.round(kmOf(draw.pts))} km`:'Pin dropped. Keep tapping to draw a route, or drag it.':'Tap the map to place your start point.'}</p><button data-d="undo"${n?'':' disabled'}>Undo</button><button data-d="clear"${n?'':' disabled'}>Clear</button><button data-d="cancel">Cancel</button><button class="y" data-d="ok">Done</button>`;bar.hidden=false;MAP.setVerts(draw.pts.length<80?draw.pts:[]);paint()}
-function startDraw(){flush();const t=cur();draw={id:t.id,pts:parse(t.path)};app.classList.add('draw');MAP.halt();MAP.onTap=q=>{if(!draw)return;draw.pts.push(q);drawBar()};drawBar();if(draw.pts.length)requestAnimationFrame(()=>requestAnimationFrame(()=>MAP.show(draw.pts)))}
-function endDraw(ok){const d=draw,t=trips.get(d.id);draw=null;MAP.onTap=null;MAP.setVerts([]);bar.hidden=true;app.classList.remove('draw');if(ok&&t){const pts=d.pts.some(p=>p[2]==null)?d.pts.map(p=>[p[0],p[1]]):d.pts;put({...t,path:pack(pts)})}refresh()}
-bar.onclick=e=>{const a=e.target.dataset.d;if(!a)return;if(a==='stop')return MAP.halt();if(a==='undo')draw.pts.pop();else if(a==='clear')draw.pts=[];else return endDraw(a==='ok');drawBar()};
+let free=false;try{free=localStorage.getItem(LS+'-free')==='1'}catch{} // free: dragging draws, two fingers (or the wheel) move the map
+const step=pts=>{draw.hist.push(draw.pts);draw.pts=pts};
+function drawBar(){const n=draw.pts.length;bar.innerHTML=`<p>${free?(n>1?`About ${Math.round(kmOf(draw.pts)*10)/10} km. Drag again to carry on.`:'Drag on the map to draw. Move the map with two fingers, or scroll to zoom.'):n>1?`${n} points, about ${Math.round(kmOf(draw.pts)*10)/10} km. Drag a point to move it.`:n?'Start point set. Tap again for each turn.':'Tap the map to set your start point.'}</p><div class="seg" role="group" aria-label="How to draw"><button data-d="tap" aria-pressed="${!free}">Tap points</button><button data-d="free" aria-pressed="${free}">Drag to draw</button></div><button data-d="undo"${draw.hist.length?'':' disabled'}>Undo</button><button data-d="clear"${n?'':' disabled'}>Clear</button><button data-d="cancel">Cancel</button><button class="y" data-d="ok">Done</button>`;bar.hidden=false;MAP.setVerts(!free&&n<80?draw.pts:[]);paint()}
+function startDraw(){flush();const t=cur();draw={id:t.id,pts:parse(t.path),hist:[]};app.classList.add('draw');MAP.halt();MAP.onTap=q=>{if(!draw)return;step([...draw.pts,q]);drawBar()};
+  MAP.onStroke=(line,done)=>{if(!draw)return;const base=draw.base??=draw.pts;draw.pts=line?[...base,...line]:base;if(done){delete draw.base;if(line){draw.hist.push(base);drawBar()}else paint()}else paint()};
+  MAP.setFree(free);drawBar();if(draw.pts.length)requestAnimationFrame(()=>requestAnimationFrame(()=>MAP.show(draw.pts)))}
+function endDraw(ok){const d=draw,t=trips.get(d.id);draw=null;MAP.onTap=null;MAP.onStroke=null;MAP.setFree(false);MAP.setVerts([]);bar.hidden=true;app.classList.remove('draw');if(ok&&t){const pts=d.pts.some(p=>p[2]==null)?d.pts.map(p=>[p[0],p[1]]):d.pts;put({...t,path:pack(pts)})}refresh()}
+bar.onclick=e=>{const a=e.target.dataset.d;if(!a)return;if(a==='stop')return MAP.halt();if(a==='undo'){if(draw.hist.length)draw.pts=draw.hist.pop()}else if(a==='clear')step([]);else if(a==='tap'||a==='free'){free=a==='free';MAP.setFree(free);try{localStorage.setItem(LS+'-free',free?1:0)}catch{}}else return endDraw(a==='ok');drawBar()};
 
 /* ---- GPX ---- */
 function thin(p,max=700){ // Douglas-Peucker, loosening until it fits
@@ -180,7 +184,7 @@ const ex=$('#ex'),setEx=()=>{$('#exo').textContent=`×${ex.value}`;if(mapOk)MAP.
 try{ex.value=localStorage.getItem(LS+'-relief')||1.5}catch{}setEx();
 const KEYMSG={bad:'LINZ did not accept the map key. Check it in Settings.',busy:'LINZ is busy. The map will fill in shortly.',gps:'Your position is not available right now.','gps-denied':'Location is blocked for this site. Allow it in your browser settings.'};
 trips=STORE.live();refresh();STORE.init(pull);
-MAP.start().then(()=>{mapOk=true;$('#load').hidden=true;MAP.onPin=k=>{if(!draw)go(k)};MAP.onKey=k=>toast(KEYMSG[k]);MAP.onDrag=(i,q)=>{if(draw&&draw.pts[i]){draw.pts[i]=q;drawBar()}};
+MAP.start().then(()=>{mapOk=true;$('#load').hidden=true;MAP.onPin=k=>{if(!draw)go(k)};MAP.onKey=k=>toast(KEYMSG[k]);MAP.onDrag=(i,q)=>{if(draw&&draw.pts[i]){step(draw.pts.map((p,k)=>k===i?q:p));drawBar()}};
   MAP.onDetail=()=>{if(open&&$('#prof'))profile(open.startsWith('idea:')?IDEAS.find(i=>'idea:'+i.id===open).p:parse(cur().path))};
   $('#zin').onclick=()=>MAP.zoom(1);$('#zout').onclick=()=>MAP.zoom(-1);$('#home').onclick=()=>MAP.home();$('#tilt').onclick=()=>MAP.tilt();$('#north').onclick=()=>MAP.north();$('#me').onclick=()=>MAP.locate();
   const turned=h=>{const flat=MAP.view.p<10,T=$('#tilt'),b=$('#north');if(T.textContent!==(flat?'3D':'2D')){T.textContent=flat?'3D':'2D';T.setAttribute('aria-label',flat?'Switch to tilted 3D view':'Switch to top-down view')}b.hidden=Math.abs(MAP.view.b)<2;b.firstChild.style.transform=`rotate(${h}rad)`};MAP.onTurn=turned;turned(0);
