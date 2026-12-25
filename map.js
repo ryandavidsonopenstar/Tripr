@@ -105,11 +105,24 @@ window.MAP = (() => {
     for (const [k, p] of pins) if (!seen.has(k)) { p.m.remove(); pins.delete(k) }
     map.getSource('routes')?.setData({ type: 'FeatureCollection', features: list.filter(i => i.pts.length > 1).map(line) }); declutter();
   }
+  /* turning with a mouse: right-drag (or Ctrl-drag) sideways turns, up and down tilts, and the spot under the pointer stays put */
+  function orbit(dx, dy, hold) { // hold: { at: LngLat, px: {x, y} } or null for the screen centre
+    map.jumpTo({ bearing: map.getBearing() + dx, pitch: Math.max(0, Math.min(80, map.getPitch() + dy)) }); if (!hold) return;
+    let best = 1e9, k = 1; // panning also changes the ground height under the centre, so close in on the spot in damped steps
+    for (let i = 0; i < 7; i++) { const q = map.project(hold.at), x = q.x - hold.px.x, y = q.y - hold.px.y, d = Math.hypot(x, y); if (!(d > .7) || d > 1500) return; if (d > best * .8) k *= .55; best = Math.min(best, d); map.panBy([x * k, y * k], { duration: 0 }) } }
+  function turning() {
+    const box = map.getCanvasContainer(); let g = null; box.addEventListener('contextmenu', e => e.preventDefault());
+    box.addEventListener('mousedown', e => { if (!(e.button === 2 || e.button === 0 && e.ctrlKey)) return; e.preventDefault(); halt(); map.stop(); const r = box.getBoundingClientRect(), px = { x: e.clientX - r.left, y: e.clientY - r.top }, at = map.unproject([px.x, px.y]), q = map.project(at);
+      g = { x: e.clientX, y: e.clientY, hold: Math.hypot(q.x - px.x, q.y - px.y) < 200 ? { at, px: q } : null, dot: null, dx: 0, dy: 0, raf: 0 } });
+    addEventListener('mousemove', e => { if (!g) return; if (!e.buttons) return end(); const dx = e.clientX - g.x, dy = e.clientY - g.y; if (!dx && !dy) return; g.x = e.clientX; g.y = e.clientY;
+      if (!g.dot && g.hold) { g.dot = document.createElement('i'); g.dot.className = 'pivot'; g.dot.style.left = g.hold.px.x + 'px'; g.dot.style.top = g.hold.px.y + 'px'; stage().append(g.dot) } g.dx += dx; g.dy += dy; if (!g.raf) g.raf = requestAnimationFrame(() => { if (!g) return; g.raf = 0; const x = g.dx, y = g.dy; g.dx = g.dy = 0; orbit(x * .35, -y * .3, g.hold) }) });
+    const end = () => { if (g && (g.dx || g.dy)) orbit(g.dx * .35, -g.dy * .3, g.hold); g?.dot?.remove(); g = null }, stage = () => $('#stage'); addEventListener('mouseup', end); addEventListener('blur', end);
+  }
   /* freehand drawing: one finger or the mouse button draws, a second finger hands the gesture back to the map */
   let free = false, stroke = null, onStroke = null, sq = 0;
   function setFree(on) { free = on; stroke = null; if (!ready) return; for (const h of ['dragPan', 'boxZoom', 'doubleClickZoom']) on ? map[h].disable() : map[h].enable(); $('#map').classList.toggle('free', on) }
   function strokes() {
-    const down = e => { if (!free || !onStroke) return; const n = e.originalEvent.touches?.length || 1; if (n > 1) { if (stroke?.pts.length) onStroke(null, true); stroke = null; return } if (e.originalEvent.button) return; stroke = { at: e.point, first: [e.lngLat.lat, e.lngLat.lng], pts: [] } };
+    const down = e => { if (!free || !onStroke) return; const n = e.originalEvent.touches?.length || 1; if (n > 1) { if (stroke?.pts.length) onStroke(null, true); stroke = null; return } if (e.originalEvent.button || e.originalEvent.ctrlKey) return; stroke = { at: e.point, first: [e.lngLat.lat, e.lngLat.lng], pts: [] } };
     const move = e => { if (!stroke || (e.originalEvent.touches?.length || 1) > 1) return; const d = Math.hypot(e.point.x - stroke.at.x, e.point.y - stroke.at.y); if (d < (stroke.pts.length ? 9 : 6)) return; if (!stroke.pts.length) stroke.pts.push(stroke.first); stroke.at = e.point; stroke.pts.push([e.lngLat.lat, e.lngLat.lng]); if (!sq) sq = requestAnimationFrame(() => { sq = 0; if (stroke) onStroke?.(stroke.pts, false) }) };
     const up = () => { const s = stroke; stroke = null; if (s && s.pts.length > 1) onStroke?.(s.pts, true) };
     map.on('mousedown', down); map.on('touchstart', down); map.on('mousemove', move); map.on('touchmove', move); map.on('touchcancel', up); map.on('touchend', up); addEventListener('mouseup', up);
@@ -160,7 +173,7 @@ window.MAP = (() => {
   async function start() {
     if (!window.maplibregl) throw Error('library'); have = Object.fromEntries(Object.entries(await (await fetch('dem/index.json')).json()).map(([z, l]) => [z, new Set(l)])); protocols();
     const ras = (n, max, extra = {}) => ({ type: 'raster', tiles: [n], tileSize: 256, maxzoom: max, bounds: [166, -47.6, 179, -34], ...extra }), LZ = '© <a href="https://www.linz.govt.nz/linz-copyright" target="_blank" rel="noopener">LINZ CC BY 4.0</a>';
-    map = new maplibregl.Map({ container: 'map', maxPitch: 80, minZoom: 3.5, maxZoom: 18, attributionControl: false, maxBounds: [[155, -52], [190, -29]], bounds: NZ, fitBoundsOptions: { padding: 24 }, dragRotate: true, touchPitch: true, fadeDuration: 150, style: { version: 8, sources: {
+    map = new maplibregl.Map({ container: 'map', maxPitch: 80, minZoom: 3.5, maxZoom: 18, attributionControl: false, maxBounds: [[155, -52], [190, -29]], bounds: NZ, fitBoundsOptions: { padding: 24 }, dragRotate: false, touchPitch: true, fadeDuration: 150, style: { version: 8, sources: {
       dem: { type: 'raster-dem', tiles: ['dem://{z}/{x}/{y}'], tileSize: 256, minzoom: 4, maxzoom: 11, encoding: 'terrarium' }, shade: { type: 'raster-dem', tiles: ['dem://{z}/{x}/{y}'], tileSize: 256, minzoom: 4, maxzoom: 11, encoding: 'terrarium' },
       relief: ras('relief://{z}/{x}/{y}', 11, { minzoom: 4, attribution: LZ + ' · Lakes © OpenStreetMap' }), steep: ras('slope://{z}/{x}/{y}', 11, { minzoom: 8 }), topo: ras('linz://topo/{z}/{x}/{y}', MAXZ.topo, { minzoom: 5, attribution: LZ }), aerial: ras('linz://aerial/{z}/{x}/{y}', MAXZ.aerial, { minzoom: 5, attribution: LZ + ' <a href="https://www.linz.govt.nz/data/linz-data/linz-basemaps/data-attribution" target="_blank" rel="noopener">imagery contributors</a>' }),
       rivers: { type: 'geojson', data: 'rivers.json' }, routes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } }, layers: [
@@ -175,12 +188,12 @@ window.MAP = (() => {
     map.setTerrain({ source: 'dem', exaggeration: exag }); map.setSky({ 'sky-color': '#7fb6d6', 'horizon-color': '#dfeef4', 'fog-color': '#dfeef4', 'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85 });
     for (const [n, la, lo, r, pk] of PLACES) { const e = document.createElement('span'); e.className = 'pl' + (pk ? ' pk' : ''); e.textContent = n; new maplibregl.Marker({ element: e, opacityWhenCovered: 0 }).setLngLat([lo, la]).addTo(map); places.push({ n, r, e, at: [lo, la] }) }
     map.on('move', () => { const sc = $('.maplibregl-ctrl-scale'); if (sc) sc.style.visibility = /NaN/.test(sc.textContent) ? 'hidden' : ''; declutter(); onTurn(-map.getBearing() * Math.PI / 180) }); map.on('moveend', declutter); map.on('resize', declutter); for (const e of ['mousedown', 'touchstart', 'wheel']) map.on(e, halt);
-    strokes();
+    strokes(); turning();
     map.on('click', e => { const q = [e.lngLat.lat, e.lngLat.lng]; if (onTap) return onTap(q); const r = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ['case'] })[0]; if (r) onPin(r.properties.key) });
     map.on('mousemove', e => map.getCanvas().style.cursor = onTap ? 'crosshair' : ''); new ResizeObserver(() => map.resize()).observe($('#map'));
     setStyle(style, steep); setItems(items); onTurn(0);
   }
-  const api = { setFree, set onStroke(f) { onStroke = f }, start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
+  const api = { orbit, setFree, set onStroke(f) { onStroke = f }, start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
     get view() { return { p: map.getPitch(), b: map.getBearing(), z: map.getZoom() } }, get map() { return map }, set onPin(f) { onPin = f }, set onTap(f) { onTap = f }, set onTurn(f) { onTurn = f }, set onDetail(f) { onDetail = f }, set onKey(f) { onKey = f }, set onDrag(f) { onDrag = f } };
   return api;
 })();

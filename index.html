@@ -48,6 +48,7 @@ button{cursor:pointer;border:0;background:none;min-height:44px;padding:0 14px;bo
 #chips button[aria-pressed=false]::before{background:none;box-shadow:inset 0 0 0 2px var(--c)}
 @media(max-width:480px){#chips{right:60px;gap:4px}#chips button{padding:0 8px;gap:5px;font-size:14px}}
 .draw .pin{pointer-events:none}
+#north{touch-action:none;cursor:grab}.pivot{position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;border:3px solid #ffd23f;box-shadow:0 0 0 1.5px #0a3626;pointer-events:none}
 .pin{touch-action:none}#stage{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #chips{pointer-events:none}#chips button{pointer-events:auto}
 #chips hr{flex-basis:100%;height:0;margin:0;border:0}
@@ -79,7 +80,7 @@ input[type=range]{width:100%;accent-color:#ffd23f;height:30px}
 <button id="hill" aria-label="Map type" aria-expanded="false" aria-controls="relief"><svg viewBox="0 0 24 24"><path d="M3 9l9-5 9 5-9 5zM3 14l9 5 9-5"/></svg></button>
 <button id="tilt" aria-label="Switch to top-down view">2D</button>
 <button id="me" aria-label="Show where I am"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></button>
-<button id="north" aria-label="Turn the map back to north" hidden><svg viewBox="0 0 24 24"><path d="M12 2l5 10H7z" fill="#ff7a4d" stroke="#ff7a4d"/><path d="M12 22l5-10H7z"/></svg></button>
+<button id="north" aria-label="Compass: click for north, drag to turn the map" title="Click for north. Drag to turn and tilt, or right-drag the map." hidden><svg viewBox="0 0 24 24"><path d="M12 2l5 10H7z" fill="#ff7a4d" stroke="#ff7a4d"/><path d="M12 22l5-10H7z"/></svg></button>
 </div>
 <div id="relief" role="group" aria-label="Map type" hidden><fieldset id="styles"><button data-s="topo">Topo50</button><button data-s="aerial">Aerial</button><button data-s="terrain">Terrain</button><button data-s="steep">Steepness overlay</button></fieldset>
 <p id="steep" hidden><span><i style="background:#fce059"></i>25–30°</span><span><i style="background:#f58f2e"></i>30–35°</span><span><i style="background:#d42e2b"></i>35–45°</span><span><i style="background:#732980"></i>45°+</span><br>Based on 80 m terrain. Short steep bits won't show, so don't use it to judge avalanche risk.</p>

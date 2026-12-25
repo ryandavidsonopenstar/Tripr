@@ -186,8 +186,10 @@ const KEYMSG={bad:'LINZ did not accept the map key. Check it in Settings.',busy:
 trips=STORE.live();refresh();STORE.init(pull);
 MAP.start().then(()=>{mapOk=true;$('#load').hidden=true;MAP.onPin=k=>{if(!draw)go(k)};MAP.onKey=k=>toast(KEYMSG[k]);MAP.onDrag=(i,q)=>{if(draw&&draw.pts[i]){step(draw.pts.map((p,k)=>k===i?q:p));drawBar()}};
   MAP.onDetail=()=>{if(open&&$('#prof'))profile(open.startsWith('idea:')?IDEAS.find(i=>'idea:'+i.id===open).p:parse(cur().path))};
-  $('#zin').onclick=()=>MAP.zoom(1);$('#zout').onclick=()=>MAP.zoom(-1);$('#home').onclick=()=>MAP.home();$('#tilt').onclick=()=>MAP.tilt();$('#north').onclick=()=>MAP.north();$('#me').onclick=()=>MAP.locate();
-  const turned=h=>{const flat=MAP.view.p<10,T=$('#tilt'),b=$('#north');if(T.textContent!==(flat?'3D':'2D')){T.textContent=flat?'3D':'2D';T.setAttribute('aria-label',flat?'Switch to tilted 3D view':'Switch to top-down view')}b.hidden=Math.abs(MAP.view.b)<2;b.firstChild.style.transform=`rotate(${h}rad)`};MAP.onTurn=turned;turned(0);
+  $('#zin').onclick=()=>MAP.zoom(1);$('#zout').onclick=()=>MAP.zoom(-1);$('#home').onclick=()=>MAP.home();$('#tilt').onclick=()=>MAP.tilt();{const n=$('#north');let d=null; // the compass: click for north, drag to turn and tilt
+    n.onpointerdown=e=>{d={x:e.clientX,y:e.clientY,far:0};n.setPointerCapture(e.pointerId);MAP.halt()};n.onpointermove=e=>{if(!d)return;const x=e.clientX-d.x,y=e.clientY-d.y;d.far+=Math.hypot(x,y);if(d.far<5)return;d.x=e.clientX;d.y=e.clientY;MAP.orbit(x*.6,-y*.4,null)};
+    n.onpointerup=n.onpointercancel=()=>{const m=d&&d.far>=5;d=null;n.dataset.moved=m?'1':''};n.onclick=()=>{if(n.dataset.moved){n.dataset.moved='';return}MAP.north()}}$('#me').onclick=()=>MAP.locate();
+  const turned=h=>{const flat=MAP.view.p<10,T=$('#tilt'),b=$('#north');if(T.textContent!==(flat?'3D':'2D')){T.textContent=flat?'3D':'2D';T.setAttribute('aria-label',flat?'Switch to tilted 3D view':'Switch to top-down view')}b.hidden=Math.abs(MAP.view.b)<2&&!matchMedia('(pointer:fine)').matches;b.firstChild.style.transform=`rotate(${h}rad)`};MAP.onTurn=turned;turned(0);
   setEx();setStyle(style,steep);refresh();
   if(!MAP.hasKey()&&!localStorage.getItem(LS+'-hint')){try{localStorage.setItem(LS+'-hint','1')}catch{}toast('Add a free LINZ key to see Topo50 and aerial maps.','Add key',()=>go('settings'))}
 }).catch(e=>{console.error(e);$('#load').textContent='The map could not start in this browser. Your trip list still works; try a current version of Safari or Chrome for the map.'});
