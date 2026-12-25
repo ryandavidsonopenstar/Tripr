@@ -91,6 +91,9 @@ window.MAP = (() => {
       for (let k = 0; k <= s; k++) { const x = ax + (bx - ax) * k / s, y = ay + (by - ay) * k / s; for (let u = Math.floor(x - w); u <= Math.floor(x + w); u++) for (let v = Math.floor(y - w); v <= Math.floor(y + w); v++) out.add(u + '/' + v) } } return [...out] };
   async function prep(pts) { if (!pts.length) return; await Promise.all(cover(pts, ZH).slice(0, 60).map(k => grid(ZH, ...k.split('/').map(Number)).catch(() => {}))); onDetail() }
 
+  /* Markers normally test whether a hill hides them on every movement, which reads back from the graphics card each time
+     and makes the whole map stutter. Here that test runs only once the map has come to rest. */
+  const marks = new Set(); function marker(o) { const m = new maplibregl.Marker(o), real = m._updateOpacity; if (!real) return m; m._updateOpacity = () => {}; m.recheck = () => real.call(m, true); marks.add(m); const rm = m.remove; m.remove = function () { marks.delete(m); return rm.call(m) }; const add = m.addTo; m.addTo = function (x) { marks.add(m); return add.call(m, x) }; return m }
   /* ---- trips on the map ---- */
   const COL = { hike: '#ff7a4d', bike: '#ffd23f', raft: '#5fcbff', multi: '#ffffff' };
   let items = [], verts = [], places = []; const pins = new Map();
@@ -100,7 +103,7 @@ window.MAP = (() => {
     for (const it of list) { if (!it.pts.length) continue; seen.add(it.key); let p = pins.get(it.key);
       if (!p) { const e = document.createElement('button'); e.append(document.createElement('i'), document.createElement('span')); let d = null;
         e.addEventListener('pointerdown', v => d = [v.clientX, v.clientY]); e.addEventListener('click', v => { v.stopPropagation(); if (!d || Math.hypot(v.clientX - d[0], v.clientY - d[1]) < 8 || !v.detail) onPin(it.key) });
-        p = { e, m: new maplibregl.Marker({ element: e, anchor: 'left', offset: [-15, 0], opacityWhenCovered: .35 }).setLngLat([it.pts[0][1], it.pts[0][0]]).addTo(map) }; pins.set(it.key, p) }
+        p = { e, m: marker({ element: e, anchor: 'left', offset: [-15, 0], opacityWhenCovered: .35 }).setLngLat([it.pts[0][1], it.pts[0][0]]).addTo(map) }; pins.set(it.key, p) }
       p.it = it; p.e.lastChild.textContent = it.name; p.e.setAttribute('aria-label', it.name); p.e.style.setProperty('--c', COL[it.type] || '#fff'); for (const [c, on] of [['pin', 1], ['idea', it.idea], ['sel', it.sel]]) p.e.classList.toggle(c, !!on); p.m.setLngLat([it.pts[0][1], it.pts[0][0]]) }
     for (const [k, p] of pins) if (!seen.has(k)) { p.m.remove(); pins.delete(k) }
     map.getSource('routes')?.setData({ type: 'FeatureCollection', features: list.filter(i => i.pts.length > 1).map(line) }); declutter();
@@ -129,7 +132,7 @@ window.MAP = (() => {
   }
   function setVerts(pts) { // draggable points while drawing
     while (verts.length > (pts?.length || 0)) verts.pop().remove();
-    (pts || []).forEach((p, i) => { if (verts[i]) return verts[i].setLngLat([p[1], p[0]]); const e = document.createElement('i'); e.className = 'vx'; const m = new maplibregl.Marker({ element: e, draggable: true }).setLngLat([p[1], p[0]]).addTo(map);
+    (pts || []).forEach((p, i) => { if (verts[i]) return verts[i].setLngLat([p[1], p[0]]); const e = document.createElement('i'); e.className = 'vx'; const m = marker({ element: e, draggable: true }).setLngLat([p[1], p[0]]).addTo(map);
       m.on('dragend', () => { const q = m.getLngLat(); onDrag && onDrag(verts.indexOf(m), [q.lat, q.lng]) }); verts.push(m) }) }
   let dq = 0; function declutter() { if (dq) return; dq = requestAnimationFrame(() => { dq = 0; if (!ready) return; const z = map.getZoom(), boxes = [], hit = b => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]), w = map.getContainer().clientWidth;
     const ps = [...pins.values()].map(p => ({ p, s: map.project(p.m.getLngLat()) })).sort((a, b) => (b.p.it.sel ? 4 : b.p.it.idea ? 0 : 2) - (a.p.it.sel ? 4 : a.p.it.idea ? 0 : 2));
@@ -182,12 +185,14 @@ window.MAP = (() => {
       { id: 'rivers', type: 'line', source: 'rivers', layout: { visibility: 'none', 'line-join': 'round' }, paint: { 'line-color': '#3f9cc4', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'c'], 1], 1, .3], 12, ['case', ['==', ['get', 'c'], 1], 4, 2]] } },
       { id: 'case', type: 'line', source: 'routes', layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'sel'] }, paint: { 'line-color': '#0a3626', 'line-width': ['+', ['get', 'w'], 3] } },
       { id: 'route', type: 'line', source: 'routes', layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'sel'] }, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'] } }] } });
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left'); map.addControl(new maplibregl.ScaleControl({ maxWidth: 90 }), 'bottom-left');
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left'); const scale = document.createElement('div'); scale.className = 'maplibregl-ctrl maplibregl-ctrl-scale'; $('#map .maplibregl-ctrl-bottom-left').append(scale);
     const geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }); map.addControl(geo, 'bottom-right'); api.locate = () => geo.trigger(); geo.on('error', e => onKey(e.code === 1 ? 'gps-denied' : 'gps'));
     await new Promise((ok, no) => { map.once('style.load', ok); setTimeout(() => no(Error('timeout')), 20000) }); ready = true; map.on('error', () => {});
     map.setTerrain({ source: 'dem', exaggeration: exag }); map.setSky({ 'sky-color': '#7fb6d6', 'horizon-color': '#dfeef4', 'fog-color': '#dfeef4', 'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85 });
-    for (const [n, la, lo, r, pk] of PLACES) { const e = document.createElement('span'); e.className = 'pl' + (pk ? ' pk' : ''); e.textContent = n; new maplibregl.Marker({ element: e, opacityWhenCovered: 0 }).setLngLat([lo, la]).addTo(map); places.push({ n, r, e, at: [lo, la] }) }
-    map.on('move', () => { const sc = $('.maplibregl-ctrl-scale'); if (sc) sc.style.visibility = /NaN/.test(sc.textContent) ? 'hidden' : ''; declutter(); onTurn(-map.getBearing() * Math.PI / 180) }); map.on('moveend', declutter); map.on('resize', declutter); for (const e of ['mousedown', 'touchstart', 'wheel']) map.on(e, halt);
+    for (const [n, la, lo, r, pk] of PLACES) { const e = document.createElement('span'); e.className = 'pl' + (pk ? ' pk' : ''); e.textContent = n; marker({ element: e, opacityWhenCovered: 0 }).setLngLat([lo, la]).addTo(map); places.push({ n, r, e, at: [lo, la] }) }
+    // our own scale bar, from zoom and latitude alone: the built-in one reads the terrain back from the graphics card on every movement
+    let shown = ''; const drawScale = () => { const m = 90 * 40075016.7 * Math.cos(map.getCenter().lat * Math.PI / 180) / (512 * 2 ** map.getZoom()), p = 10 ** Math.floor(Math.log10(m)), n = m / p >= 5 ? 5 * p : m / p >= 2 ? 2 * p : p, w = Math.round(90 * n / m), t = n >= 1000 ? n / 1000 + ' km' : n + ' m'; if (t + w === shown) return; shown = t + w; scale.textContent = t; scale.style.width = w + 'px' }; drawScale();
+    map.on('move', () => { drawScale(); declutter(); onTurn(-map.getBearing() * Math.PI / 180) }); map.on('moveend', declutter); { let w = 0; map.on('move', () => clearTimeout(w)); map.on('idle', () => { clearTimeout(w); w = setTimeout(() => { if (!map.isMoving()) marks.forEach(m => m.recheck()) }, 120) }) } map.on('resize', declutter); for (const e of ['mousedown', 'touchstart', 'wheel']) map.on(e, halt);
     strokes(); turning();
     map.on('click', e => { const q = [e.lngLat.lat, e.lngLat.lng]; if (onTap) return onTap(q); const r = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ['case'] })[0]; if (r) onPin(r.properties.key) });
     map.on('mousemove', e => map.getCanvas().style.cursor = onTap ? 'crosshair' : ''); new ResizeObserver(() => map.resize()).observe($('#map'));
