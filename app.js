@@ -51,7 +51,7 @@ function lists(){
   if(tab==='trips'){const r=sorted().filter(t=>wanted(t,t.name));
     return year()+(r.length?`<ul>${r.map(t=>item(t.id,t.type,t.name||'Untitled trip',[when(t),t.region,+t.km?`${+t.km} km`:''].filter(Boolean).join(', ')||'No date yet',away(t),t.status==='done'?'done':'')).join('')}</ul>`
       :trips.size?'<p>No trips match. Clear the search or turn an activity back on.</p>':`<h2>Where to first?</h2><p>Start a blank trip and tap out the route on the map, or take one of the ${IDEAS.length} ideas and put a date on it.</p><button class="b" data-act="ideas">Browse ideas</button>`)}
-  const r=IDEAS.filter(i=>wanted(i,i.n));
+  const r=IDEAS.filter(i=>!i.shared&&wanted(i,i.n));
   return r.length?['hike','bike','raft'].map(t=>{const g=r.filter(i=>i.t===t);return g.length?`<h3>${{hike:'On foot',bike:'On the bike',raft:'On the river'}[t]}</h3><ul>${g.map(i=>item('idea:'+i.id,i.t,i.n,i.r+(i.km?`, about ${i.km} km`:''),i.d+(i.d>1?' days':' day'))).join('')}</ul>`:''}).join(''):'<p>No ideas match. Clear the search or turn an activity back on.</p>'}
 function warn(){let w=$('#warn');if(!note){w&&w.remove();return}if(!w){w=document.createElement('p');w.id='warn';w.className='warn';body.prepend(w)}w.textContent=note}
 function home(){
@@ -77,6 +77,9 @@ function profile(p){
   const hi=Math.max(...v),lo=Math.min(...v),pk=v.indexOf(hi),top=Math.max(hi,lo+120),X=i=>i/140*w,Y=e=>h-4-(e-lo)/(top-lo)*(h-30),x=X(pk);
   s.setAttribute('viewBox',`0 0 ${w} ${h}`);s.innerHTML=`<path d="M0,${h} ${v.map((e,i)=>`L${X(i).toFixed(1)},${Y(e).toFixed(1)}`).join(' ')} L${w},${h}Z" fill="#ffffff2b"/><path d="M${v.map((e,i)=>`${X(i).toFixed(1)},${Y(e).toFixed(1)}`).join(' L')}" fill="none" stroke="#ffd23f" stroke-width="2"/><circle cx="${x}" cy="${Y(hi)}" r="4" fill="#ffd23f"/><text x="${Math.min(w-92,Math.max(92,x))}" y="14" text-anchor="middle" font-size="14" fill="#fff">High point ${has?'':'about '}${Math.round(has?hi:Math.round(hi/10)*10).toLocaleString('en-NZ')} m</text>`}
 function idea(i){
+  if(i.shared){body.innerHTML=`<p class="note" style="margin-top:0">Route shared with you</p><h2>${esc(i.n)}</h2><div>${esc(i.r)}</div>${stats(i.p,i.km,i.d,i.t,i.shared.climb)}
+  <div class="row"><button class="y" data-act="take">Add to my trips</button>${i.p.length>1?'<button class="b" data-act="fly">Fly the route</button><button class="b" data-act="save">Save GPX</button>':''}</div>
+  <p class="note">Someone drew or recorded this route, so check it before you follow it. Check track, hut and river conditions with DOC or an operator before you commit.</p><button class="b" data-act="back">Close</button>`;profile(i.p);return}
   body.innerHTML=`<button class="b" data-act="back">All ideas</button><h2 style="margin-top:14px">${esc(i.n)}</h2><div>${esc(i.r)}. Best ${esc(i.b)}.</div>${stats(i.p,i.km,i.d,i.t)}<p>${esc(i.x)}</p>
   <div class="row"><button class="y" data-act="take">Add to my trips</button>${i.p.length>1?'<button class="b" data-act="fly">Fly the route</button>':''}</div>
   <p class="note">${{track:'The line follows the track as mapped on LINZ Topo50. Tracks move and close, so check it is current. ',ride:'The line follows mapped tracks and roads, and can differ from the signposted trail. Use the official GPX to ride it. '}[i.s]||(i.p.length>1?'The river line is estimated from the terrain. ':'')}Check track, hut and river conditions with DOC or an operator before you commit.</p>`;profile(i.p)}
@@ -85,7 +88,7 @@ function trip(t){
   body.innerHTML=`<div class="row"><button class="b" data-act="back">All trips</button><button class="b" data-act="del">Delete</button></div>
   <label class="f" style="margin-top:12px">Trip name<input id="f-name" data-k="name" value="${esc(t.name)}" maxlength="120" style="font-size:22px;font-weight:800"></label>
   <div id="stats">${stats(p,t.km,t.days,t.type,t.climb)}</div>
-  <div class="row">${p.length>1?'<button class="y" data-act="fly">Fly the route</button>':''}<button class="${p.length?'b':'y'}" data-act="draw">${p.length>1?'Edit route':p.length?'Extend from pin':'Draw route or drop a pin'}</button><button class="b" data-act="gpx">Import GPX</button>${mapOk&&noEle(t)?'<button class="b" data-act="ele">Calculate elevation</button>':''}${p.length>1?'<button class="b" data-act="save">Save GPX</button>':''}</div>
+  <div class="row">${p.length>1?'<button class="y" data-act="fly">Fly the route</button>':''}<button class="${p.length?'b':'y'}" data-act="draw">${p.length>1?'Edit route':p.length?'Extend from pin':'Draw route or drop a pin'}</button><button class="b" data-act="gpx">Import GPX</button>${mapOk&&noEle(t)?'<button class="b" data-act="ele">Calculate elevation</button>':''}${p.length>1?'<button class="b" data-act="save">Save GPX</button>':''}${p.length?`<button class="b" data-act="share">${t.share?'Sharing on':'Share route'}</button>`:''}</div><div id="shr"></div>
   <div class="two" style="margin-top:16px"><label class="f">Activity<select id="f-type" data-k="type">${o({hike:'Hike',bike:'Bike',raft:'Raft or paddle',multi:'Multisport'},t.type)}</select></label><label class="f">Status<select id="f-status" data-k="status">${o(STAT,t.status)}</select></label>
   <label class="f">Start date<input id="f-start" data-k="start" type="date" value="${esc(t.start)}"></label><label class="f">Days<input id="f-days" data-k="days" type="number" inputmode="numeric" min="1" max="90" value="${esc(t.days)}"></label>
   <label class="f">Distance in km<input id="f-km" data-k="km" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(t.km)}" placeholder="From route"></label><label class="f">Region<input id="f-region" data-k="region" value="${esc(t.region)}" maxlength="80"></label></div>
@@ -94,6 +97,20 @@ function trip(t){
   <label class="f" style="margin-top:16px">Notes<textarea id="f-notes" data-k="notes" maxlength="8000">${esc(t.notes)}</textarea></label>
   <label class="f" style="margin-top:10px">Link<input id="f-link" data-k="link" type="url" value="${esc(t.link)}" placeholder="https://"></label><p id="lk"></p><h3>No signal?</h3><div id="off"></div>`;
   todos(t);link(t);profile(p);offline(t);warn()}
+/* ---- share a route ---- */
+const shareUrl=c=>`${location.origin}/?r=${c}`;
+function sharePanel(t){const e=$('#shr');if(!e||!t.share)return;e.innerHTML=`<label class="f" style="margin-top:12px">Link to this route<input id="shr-u" readonly value="${esc(shareUrl(t.share))}"></label><div class="row" style="margin-top:8px"><button class="y" data-act="copylink">Copy link</button>${navigator.share?'<button class="b" data-act="sendlink">Send…</button>':''}<button class="b" data-act="unshare">Stop sharing</button></div><p class="note">Anyone with the link can see the name, region, days and the full route, including where it starts and ends. They can't see dates, notes, to-dos or who's going. Later changes to the route show up too.</p>`}
+async function shareRoute(b){flush();const t=cur();if(t.share&&STORE.user){const e=$('#shr');return e.innerHTML?void(e.innerHTML=''):sharePanel(t)}
+  if(!STORE.user){go('settings');return toast('Sign in or create an account to share a route.')}
+  b.disabled=true;b.textContent='Making link…';const id=t.id;
+  try{const c=await STORE.share(id),n=trips.get(id);if(!n)return;put({...n,share:c});if(open===id){b.disabled=false;b.textContent='Sharing on';sharePanel(trips.get(id))}}
+  catch{b.disabled=false;b.textContent='Share route';toast('Could not make the link. Check your connection and try again.')}}
+async function unshare(){const id=open;try{await STORE.unshare(id);const{share,...r}=trips.get(id);put(r);if(open===id){$('#shr').innerHTML='';$('[data-act=share]').textContent='Share route'}toast('Sharing stopped. The link no longer works.')}catch{toast('Could not stop sharing. Check your connection and try again.')}}
+async function copyLink(){const u=$('#shr-u');try{await navigator.clipboard.writeText(u.value);toast('Link copied.')}catch{u.focus();u.select();toast('Press and hold the link to copy it.')}}
+async function openShared(){const c=new URLSearchParams(location.search).get('r');if(!c)return;history.replaceState(null,'',location.pathname);
+  try{const t=/^[a-z0-9]{8}$/.test(c.toLowerCase())?await STORE.shared(c.toLowerCase()):null;if(!t||!parse(t.path).length)return toast('That shared route is no longer available.');
+    IDEAS.push({id:'shared-'+c,t:t.type,n:t.name||'Shared route',r:t.region,km:t.km,d:t.days,b:'',x:'',p:parse(t.path),shared:t});go('idea:shared-'+c)}
+  catch{toast('Could not load the shared route. Check your connection and open the link again.')}}
 const link=t=>{const e=$('#lk');if(e)e.innerHTML=/^https:\/\//.test(t.link||'')?`<a href="${esc(t.link)}" target="_blank" rel="noopener">Open link</a>`:''};
 const todos=t=>{$('#todo').innerHTML=(t.todo||[]).map((d,i)=>`<li class="td"><label><input type="checkbox" id="td-${i}" data-todo="${i}"${d.ok?' checked':''}><span>${esc(d.t)}</span></label><button data-rm="${i}" aria-label="Remove ${esc(d.t)}">Remove</button></li>`).join('')};
 const cur=()=>trips.get(open);
@@ -160,7 +177,7 @@ $('#gpx').onchange=async e=>{const f=e.target.files[0];e.target.value='';const t
     if(!p.every(a=>a.length>2))p=p.map(a=>[a[0],a[1]]);const km=Math.round(kmOf(p)*10)/10,nm=x.querySelector('trk > name, rte > name')?.textContent.trim().slice(0,120);
     const{climb,...r}=t,n={...r,path:pack(thin(p)),km:km||t.km,name:t.name||nm||''};put(n);refresh();MAP.show(parse(n.path));toast(`Imported ${p.length.toLocaleString('en-NZ')} points.`,'Undo',()=>{put(t);refresh()});if(mapOk&&noEle(n))elevation(t.id,true,p)}
   catch{toast('No route found in that file. Export it as GPX with a track or route and try again.')}};
-async function saveGpx(){const t=cur();let p=parse(t.path);if(t.climb!=null&&p.some(q=>q[2]==null))try{p=(await MAP.elevate(p)).filter((_,i,l)=>i%2===0||i===l.length-1)}catch{}
+async function saveGpx(){const t=cur()||IDEAS.find(i=>'idea:'+i.id===open).shared;let p=parse(t.path);if(t.climb!=null&&p.some(q=>q[2]==null))try{p=(await MAP.elevate(p)).filter((_,i,l)=>i%2===0||i===l.length-1)}catch{}
   const x=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NZ trip map" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(t.name)}</name><trkseg>\n${p.map(p=>`<trkpt lat="${+p[0].toFixed(6)}" lon="${+p[1].toFixed(6)}">${p[2]!=null?`<ele>${+p[2].toFixed(1)}</ele>`:''}</trkpt>`).join('\n')}\n</trkseg></trk></gpx>`;
   give((t.name||'trip').normalize('NFD').replace(/[^\w ]+/g,'').trim()+'.gpx',x,'application/gpx+xml')}
 function give(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
@@ -179,11 +196,11 @@ function flyNow(){const p=open.startsWith('idea:')?IDEAS.find(i=>'idea:'+i.id===
 body.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
   if(b.dataset.open)return go(b.dataset.open);
   if(b.dataset.rm){const t=cur(),n=save(t,{todo:t.todo.filter((_,i)=>i!=b.dataset.rm)});return todos(n)}
-  if(a==='back')go(null);else if(a==='ideas'){tab='ideas';go(null)}
+  if(a==='back'){const i=IDEAS.findIndex(i=>i.shared&&'idea:'+i.id===open);if(i>=0){IDEAS.splice(i,1);tab='trips'}go(null)}else if(a==='ideas'){tab='ideas';go(null)}
   else if(a==='new'){const t=add({});go(t.id,false);$('#f-name').focus()}
-  else if(a==='take'){const i=IDEAS.find(i=>'idea:'+i.id===open),t=add({name:i.n,type:i.t,days:i.d,km:i.km??'',region:i.r,notes:i.x+' Best '+i.b+'.',path:pack(i.p),idea:i.id});go(t.id,false);toast('Added. Set a start date when you have one.')}
+  else if(a==='take'){const i=IDEAS.find(i=>'idea:'+i.id===open);if(i.shared){const{id,share,todo,...r}=i.shared,t=add({...r,name:i.n,path:i.shared.path});IDEAS.splice(IDEAS.indexOf(i),1);go(t.id,false);return toast('Added to your trips.')}const t=add({name:i.n,type:i.t,days:i.d,km:i.km??'',region:i.r,notes:i.x+' Best '+i.b+'.',path:pack(i.p),idea:i.id});go(t.id,false);toast('Added. Set a start date when you have one.')}
   else if(a==='del'){const t=cur();flush();open=null;put(t,true);refresh();toast(`Deleted ${t.name||'trip'}.`,'Undo',()=>{put(t);go(t.id)})}
-  else if(a==='draw')startDraw();else if(a==='gpx')$('#gpx').click();else if(a==='ele')elevation(open);else if(a==='settings')go('settings');else if(a==='savemap')saveMap();else if(a==='stopsave'){if(job)job.stop=true}else if(a==='export')give(`tripr-backup-${new Date().toLocaleDateString('en-CA')}.json`,STORE.backup(),'application/json');else if(a==='import')$('#restore').click();else if(a==='signout')STORE.signOut().then(()=>go(null)).catch(e=>toast(e.message));else if(a==='save')saveGpx();else if(a==='fly')flyNow()});
+  else if(a==='draw')startDraw();else if(a==='gpx')$('#gpx').click();else if(a==='ele')elevation(open);else if(a==='share')shareRoute(b);else if(a==='copylink')copyLink();else if(a==='sendlink')navigator.share({title:cur().name||'Route',url:$('#shr-u').value}).catch(()=>{});else if(a==='unshare')unshare();else if(a==='settings')go('settings');else if(a==='savemap')saveMap();else if(a==='stopsave'){if(job)job.stop=true}else if(a==='export')give(`tripr-backup-${new Date().toLocaleDateString('en-CA')}.json`,STORE.backup(),'application/json');else if(a==='import')$('#restore').click();else if(a==='signout')STORE.signOut().then(()=>go(null)).catch(e=>toast(e.message));else if(a==='save')saveGpx();else if(a==='fly')flyNow()});
 body.addEventListener('input',e=>{const x=e.target,k=x.dataset.k;if(x.id==='q'){query=x.value;$('#list').innerHTML=lists();return paint()}
   if(x.dataset.todo){const t=cur();return save(t,{todo:t.todo.map((d,i)=>i==x.dataset.todo?{...d,ok:x.checked}:d)})}
   if(!k)return;let v=x.value;if(k==='days')v=Math.min(90,Math.max(1,parseInt(v)||1));if(k==='km')v=v===''?'':Math.max(0,+v||0);
@@ -209,7 +226,7 @@ MAP.start().then(()=>{mapOk=true;$('#load').hidden=true;MAP.onPin=k=>{if(!draw)g
     n.onpointerdown=e=>{d={x:e.clientX,y:e.clientY,far:0};n.setPointerCapture(e.pointerId);MAP.halt()};n.onpointermove=e=>{if(!d)return;const x=e.clientX-d.x,y=e.clientY-d.y;d.far+=Math.hypot(x,y);if(d.far<5)return;d.x=e.clientX;d.y=e.clientY;MAP.orbit(x*.6,-y*.4,null)};
     n.onpointerup=n.onpointercancel=()=>{const m=d&&d.far>=5;d=null;n.dataset.moved=m?'1':''};n.onclick=()=>{if(n.dataset.moved){n.dataset.moved='';return}MAP.north()}}$('#me').onclick=()=>MAP.locate();
   const turned=h=>{const flat=MAP.view.p<10,T=$('#tilt'),b=$('#north');if(T.textContent!==(flat?'3D':'2D')){T.textContent=flat?'3D':'2D';T.setAttribute('aria-label',flat?'Switch to tilted 3D view':'Switch to top-down view')}b.hidden=Math.abs(MAP.view.b)<2&&!matchMedia('(pointer:fine)').matches;b.firstChild.style.transform=`rotate(${h}rad)`};MAP.onTurn=turned;turned(0);
-  setEx();setStyle(style,steep);refresh();
+  setEx();setStyle(style,steep);refresh();openShared();
   if(!MAP.hasKey()&&!localStorage.getItem(LS+'-hint')){try{localStorage.setItem(LS+'-hint','1')}catch{}toast('Add a free LINZ key to see Topo50 and aerial maps.','Add key',()=>go('settings'))}
 }).catch(e=>{console.error(e);$('#load').textContent='The map could not start in this browser. Your trip list still works; try a current version of Safari or Chrome for the map.'});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
