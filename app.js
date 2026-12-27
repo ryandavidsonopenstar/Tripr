@@ -8,7 +8,9 @@ const day=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');return m?new Date(+m
 const today=()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate())};
 const nice=d=>`${d.getDate()} ${mon[d.getMonth()]}${d.getFullYear()!==today().getFullYear()?' '+d.getFullYear():''}`;
 const gap=d=>Math.round((d-today())/DAY);
-const parse=s=>String(s||'').split(';').map(p=>p.split(',').map(Number)).filter(p=>p.length>1&&p.every(Number.isFinite)&&Math.abs(p[0])<=90);
+const parseRaw=s=>String(s||'').split(';').map(p=>p.split(',').map(Number)).filter(p=>p.length>1&&p.every(Number.isFinite)&&Math.abs(p[0])<=90);
+// Some GPX files give every point the same height (usually 0). That is no elevation data, so drop it.
+const parse=s=>{const p=parseRaw(s);return p.length>2&&p[0][2]!=null&&p.every(q=>q[2]===p[0][2])?p.map(q=>[q[0],q[1]]):p};
 const pack=a=>a.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)+(p[2]!=null?','+Math.round(p[2]):'')).join(';');
 const kmOf=p=>{let k=0;for(let i=1;i<p.length;i++){const a=p[i-1],b=p[i],c=Math.cos((a[0]+b[0])/2*Math.PI/180);k+=111.2*Math.hypot(b[0]-a[0],(b[1]-a[1])*c)}return k};
 let trips=new Map(),tab='trips',open=null,draw=null,query='',show=new Set(Object.keys(TYPES)),mapOk=false,note='';
