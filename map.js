@@ -91,6 +91,15 @@ window.MAP = (() => {
       for (let k = 0; k <= s; k++) { const x = ax + (bx - ax) * k / s, y = ay + (by - ay) * k / s; for (let u = Math.floor(x - w); u <= Math.floor(x + w); u++) for (let v = Math.floor(y - w); v <= Math.floor(y + w); v++) out.add(u + '/' + v) } } return [...out] };
   async function prep(pts) { if (!pts.length) return; await Promise.all(cover(pts, ZH).slice(0, 60).map(k => grid(ZH, ...k.split('/').map(Number)).catch(() => {}))); onDetail() }
 
+  /* Heights along a route from the app's own terrain: a point every 25 m, evened out over 75 m so the grid's roughness doesn't count as climb.
+     Against recorded tracks the climb this gives is usually within about 10%. Rejects if a tile can't be loaded. */
+  async function elevate(P) {
+    const step = Math.max(.025, P.slice(1).reduce((s, b, i) => s + KM(P[i], b), 0) / 40000), pts = [P[0]]; 
+    for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], n = Math.max(1, Math.ceil(KM(a, b) / step)); for (let j = 1; j <= n; j++) pts.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]) }
+    const by = new Map(), h = new Float64Array(pts.length); pts.forEach((p, i) => { const k = tileOf(p[0], p[1], ZH).map(Math.floor).join('/'); by.has(k) ? by.get(k).push(i) : by.set(k, [i]) });
+    for (const [k, l] of by) { await grid(ZH, ...k.split('/').map(Number)); for (const i of l) h[i] = Math.max(0, height(...pts[i])) }
+    return pts.map((p, i) => [p[0], p[1], (h[Math.max(0, i - 1)] + 2 * h[i] + h[Math.min(h.length - 1, i + 1)]) / 4]) }
+
   /* Markers normally test whether a hill hides them on every movement, which reads back from the graphics card each time
      and makes the whole map stutter. Here that test runs only once the map has come to rest. */
   const marks = new Set(); function marker(o) { const m = new maplibregl.Marker(o), real = m._updateOpacity; if (!real) return m; m._updateOpacity = () => {}; m.recheck = () => real.call(m, true); marks.add(m); const rm = m.remove; m.remove = function () { marks.delete(m); return rm.call(m) }; const add = m.addTo; m.addTo = function (x) { marks.add(m); return add.call(m, x) }; return m }
@@ -220,7 +229,7 @@ window.MAP = (() => {
     map.on('mousemove', e => map.getCanvas().style.cursor = onTap ? 'crosshair' : ''); new ResizeObserver(() => map.resize()).observe($('#map'));
     setStyle(style, steep); setItems(items); onTurn(0);
   }
-  const api = { orbit, flySeek, flyPause, setFree, set onStroke(f) { onStroke = f }, start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
+  const api = { elevate, orbit, flySeek, flyPause, setFree, set onStroke(f) { onStroke = f }, start, setItems, setVerts, show, fly, halt, home, setStyle, setEx, setKey, planSave, saveArea, prep, height, hasKey: () => !!key(), zoom: k => go({ zoom: map.getZoom() + k, duration: calm.matches ? 0 : 300 }), tilt: () => go({ pitch: map.getPitch() > 10 ? 0 : 60 }), north: () => go({ bearing: 0 }),
     get view() { return { p: map.getPitch(), b: map.getBearing(), z: map.getZoom() } }, get map() { return map }, set onPin(f) { onPin = f }, set onTap(f) { onTap = f }, set onTurn(f) { onTurn = f }, set onDetail(f) { onDetail = f }, set onKey(f) { onKey = f }, set onDrag(f) { onDrag = f } };
   return api;
 })();

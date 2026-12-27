@@ -56,12 +56,19 @@ function home(){
   body.innerHTML=`<div class="row"><input id="q" type="search" placeholder="Search ${tab}" aria-label="Search ${tab}" value="${esc(query)}" style="flex:1 1 130px">${tab==='trips'?'<button class="y" data-act="new" style="flex:0 0 auto">New trip</button>':''}</div><div id="list" style="margin-top:12px">${lists()}</div>${tab==='trips'?'<button class="b" data-act="settings" style="margin-top:18px">Sync, backup and settings</button>':''}`;warn()}
 
 /* ---- detail ---- */
-function stats(p,km,days,type){
+const climbOf=p=>{let u=0,base=p[0][2];for(const q of p){if(q[2]>base+5){u+=q[2]-base;base=q[2]}else if(q[2]<base)base=q[2]}return Math.round(u)};
+function stats(p,km,days,type,est){
   const line=p.length>1,k=+km||0,hasE=p.length>2&&p.every(q=>q[2]!=null),out=[];
   if(k)out.push([k%1?k.toFixed(1):k,'km']);else if(line)out.push(['~'+Math.round(kmOf(p)),'km drawn']);
   if(+days)out.push([days,+days>1?'days':'day']);if(k&&+days>1)out.push([Math.round(k/days),'km a day']);
-  if(hasE){let u=0,base=p[0][2];for(const q of p){if(q[2]>base+5){u+=q[2]-base;base=q[2]}else if(q[2]<base)base=q[2]}out.push([Math.round(u).toLocaleString('en-NZ'),'m climb'])}
+  if(hasE)out.push([climbOf(p).toLocaleString('en-NZ'),'m climb']);else if(line&&est!=null)out.push(['~'+(Math.round(est/10)*10).toLocaleString('en-NZ'),'m climb, from map']);
   return`<div class="st">${out.map(o=>`<div><b>${esc(o[0])}</b>${o[1]}</div>`).join('')}</div>`+(line&&(type!=='raft'||hasE)?'<svg id="prof" role="img" aria-label="Elevation profile"></svg>':'')}
+const noEle=t=>{const p=parse(t.path);return p.length>1&&t.climb==null&&!(p.length>2&&p.every(q=>q[2]!=null))};
+/* Climb for a route with no heights of its own, worked out from the terrain and kept as t.climb. The route itself isn't changed. */
+async function elevation(id,quiet){const t=trips.get(id),was=t.path,b=$('[data-act=ele]');if(b){b.disabled=true;b.textContent='Calculating…'}
+  try{const c=climbOf(await MAP.elevate(parse(was))),n=trips.get(id);if(!n||n.path!==was)return;put({...n,climb:c});
+    if(open===id){const m=trips.get(id),p=parse(m.path);$('#stats').innerHTML=stats(p,m.km,m.days,m.type,m.climb);profile(p);$('[data-act=ele]')?.remove()}if(!quiet)toast('Climb calculated from the map terrain.')}
+  catch{if(b){b.disabled=false;b.textContent='Calculate elevation'}if(!quiet)toast('Could not load the terrain for that route. Try again when you have signal.')}}
 function profile(p){
   const s=$('#prof');if(!s||!mapOk||p.length<2)return;const w=s.clientWidth||340,h=92,has=p.every(q=>q[2]!=null),v=[];let cum=[0];for(let i=1;i<p.length;i++)cum.push(cum[i-1]+kmOf([p[i-1],p[i]]));const L=cum[cum.length-1]||1;
   for(let i=0,j=1;i<=140;i++){const d=L*i/140;while(j<p.length-1&&cum[j]<d)j++;const f=Math.min(1,Math.max(0,(d-cum[j-1])/((cum[j]-cum[j-1])||1))),a=p[j-1],b=p[j],m=(x,y)=>x+(y-x)*f;v.push(has?m(a[2],b[2]):MAP.height(m(a[0],b[0]),m(a[1],b[1])))}
@@ -75,8 +82,8 @@ function trip(t){
   const p=parse(t.path),o=(m,v)=>Object.entries(m).map(([k,n])=>`<option value="${k}"${k===v?' selected':''}>${n}</option>`).join('');
   body.innerHTML=`<div class="row"><button class="b" data-act="back">All trips</button><button class="b" data-act="del">Delete</button></div>
   <label class="f" style="margin-top:12px">Trip name<input id="f-name" data-k="name" value="${esc(t.name)}" maxlength="120" style="font-size:22px;font-weight:800"></label>
-  <div id="stats">${stats(p,t.km,t.days,t.type)}</div>
-  <div class="row">${p.length>1?'<button class="y" data-act="fly">Fly the route</button>':''}<button class="${p.length?'b':'y'}" data-act="draw">${p.length>1?'Edit route':p.length?'Extend from pin':'Draw route or drop a pin'}</button><button class="b" data-act="gpx">Import GPX</button>${p.length>1?'<button class="b" data-act="save">Save GPX</button>':''}</div>
+  <div id="stats">${stats(p,t.km,t.days,t.type,t.climb)}</div>
+  <div class="row">${p.length>1?'<button class="y" data-act="fly">Fly the route</button>':''}<button class="${p.length?'b':'y'}" data-act="draw">${p.length>1?'Edit route':p.length?'Extend from pin':'Draw route or drop a pin'}</button><button class="b" data-act="gpx">Import GPX</button>${mapOk&&noEle(t)?'<button class="b" data-act="ele">Calculate elevation</button>':''}${p.length>1?'<button class="b" data-act="save">Save GPX</button>':''}</div>
   <div class="two" style="margin-top:16px"><label class="f">Activity<select id="f-type" data-k="type">${o({hike:'Hike',bike:'Bike',raft:'Raft or paddle',multi:'Multisport'},t.type)}</select></label><label class="f">Status<select id="f-status" data-k="status">${o(STAT,t.status)}</select></label>
   <label class="f">Start date<input id="f-start" data-k="start" type="date" value="${esc(t.start)}"></label><label class="f">Days<input id="f-days" data-k="days" type="number" inputmode="numeric" min="1" max="90" value="${esc(t.days)}"></label>
   <label class="f">Distance in km<input id="f-km" data-k="km" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(t.km)}" placeholder="From route"></label><label class="f">Region<input id="f-region" data-k="region" value="${esc(t.region)}" maxlength="80"></label></div>
@@ -136,7 +143,7 @@ function drawBar(){const n=draw.pts.length;bar.innerHTML=`<p>${free?(n>1?`About 
 function startDraw(){flush();const t=cur();draw={id:t.id,pts:parse(t.path),hist:[]};app.classList.add('draw');MAP.halt();MAP.onTap=q=>{if(!draw)return;step([...draw.pts,q]);drawBar()};
   MAP.onStroke=(line,done)=>{if(!draw)return;const base=draw.base??=draw.pts;draw.pts=line?[...base,...line]:base;if(done){delete draw.base;if(line){draw.hist.push(base);drawBar()}else paint()}else paint()};
   MAP.setFree(free);drawBar();if(draw.pts.length)requestAnimationFrame(()=>requestAnimationFrame(()=>MAP.show(draw.pts)))}
-function endDraw(ok){const d=draw,t=trips.get(d.id);draw=null;MAP.onTap=null;MAP.onStroke=null;MAP.setFree(false);MAP.setVerts([]);bar.hidden=true;app.classList.remove('draw');if(ok&&t){const pts=d.pts.some(p=>p[2]==null)?d.pts.map(p=>[p[0],p[1]]):d.pts;put({...t,path:pack(pts)})}refresh()}
+function endDraw(ok){let again;const d=draw,t=trips.get(d.id);draw=null;MAP.onTap=null;MAP.onStroke=null;MAP.setFree(false);MAP.setVerts([]);bar.hidden=true;app.classList.remove('draw');if(ok&&t){const pts=d.pts.some(p=>p[2]==null)?d.pts.map(p=>[p[0],p[1]]):d.pts;const path=pack(pts),{climb,...r}=t;put(path===t.path?t:{...r,path});if(path!==t.path&&climb!=null)again=t.id}refresh();if(again)elevation(again,true)}
 bar.onclick=e=>{const a=e.target.dataset.d;if(!a)return;if(a==='stop')return MAP.halt();if(a==='pause'){e.target.textContent=MAP.flyPause()?'Pause':'Play';return}if(a==='undo'){if(draw.hist.length)draw.pts=draw.hist.pop()}else if(a==='clear')step([]);else if(a==='tap'||a==='free'){free=a==='free';MAP.setFree(free);try{localStorage.setItem(LS+'-free',free?1:0)}catch{}}else return endDraw(a==='ok');drawBar()};
 
 /* ---- GPX ---- */
@@ -149,9 +156,10 @@ $('#gpx').onchange=async e=>{const f=e.target.files[0];e.target.value='';const t
     let p=q.map(n=>{const el=n.getElementsByTagName('ele')[0],v=el?parseFloat(el.textContent):NaN;return[+n.getAttribute('lat'),+n.getAttribute('lon'),...(Number.isFinite(v)?[v]:[])]}).filter(a=>Number.isFinite(a[0])&&Number.isFinite(a[1]));
     if(!p.length)throw 0;const inNZ=p.some(a=>a[0]<-33&&a[0]>-48.5&&a[1]>165&&a[1]<180);if(!inNZ)return toast('That GPX is outside New Zealand, so it was not added.');
     if(!p.every(a=>a.length>2))p=p.map(a=>[a[0],a[1]]);const km=Math.round(kmOf(p)*10)/10,nm=x.querySelector('trk > name, rte > name')?.textContent.trim().slice(0,120);
-    const n={...t,path:pack(thin(p)),km:km||t.km,name:t.name||nm||''};put(n);refresh();MAP.show(parse(n.path));toast(`Imported ${p.length.toLocaleString('en-NZ')} points.`,'Undo',()=>{put(t);refresh()})}
+    const{climb,...r}=t,n={...r,path:pack(thin(p)),km:km||t.km,name:t.name||nm||''};put(n);refresh();MAP.show(parse(n.path));toast(`Imported ${p.length.toLocaleString('en-NZ')} points.`,'Undo',()=>{put(t);refresh()});if(mapOk&&noEle(n))elevation(t.id,true)}
   catch{toast('No route found in that file. Export it as GPX with a track or route and try again.')}};
-async function saveGpx(){const t=cur(),x=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NZ trip map" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(t.name)}</name><trkseg>\n${parse(t.path).map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}">${p[2]!=null?`<ele>${p[2]}</ele>`:''}</trkpt>`).join('\n')}\n</trkseg></trk></gpx>`;
+async function saveGpx(){const t=cur();let p=parse(t.path);if(t.climb!=null&&p.some(q=>q[2]==null))try{p=(await MAP.elevate(p)).filter((_,i,l)=>i%2===0||i===l.length-1)}catch{}
+  const x=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NZ trip map" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(t.name)}</name><trkseg>\n${p.map(p=>`<trkpt lat="${+p[0].toFixed(6)}" lon="${+p[1].toFixed(6)}">${p[2]!=null?`<ele>${+p[2].toFixed(1)}</ele>`:''}</trkpt>`).join('\n')}\n</trkseg></trk></gpx>`;
   give((t.name||'trip').normalize('NFD').replace(/[^\w ]+/g,'').trim()+'.gpx',x,'application/gpx+xml')}
 function give(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 
@@ -173,11 +181,11 @@ body.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
   else if(a==='new'){const t=add({});go(t.id,false);$('#f-name').focus()}
   else if(a==='take'){const i=IDEAS.find(i=>'idea:'+i.id===open),t=add({name:i.n,type:i.t,days:i.d,km:i.km??'',region:i.r,notes:i.x+' Best '+i.b+'.',path:pack(i.p),idea:i.id});go(t.id,false);toast('Added. Set a start date when you have one.')}
   else if(a==='del'){const t=cur();flush();open=null;put(t,true);refresh();toast(`Deleted ${t.name||'trip'}.`,'Undo',()=>{put(t);go(t.id)})}
-  else if(a==='draw')startDraw();else if(a==='gpx')$('#gpx').click();else if(a==='settings')go('settings');else if(a==='savemap')saveMap();else if(a==='stopsave'){if(job)job.stop=true}else if(a==='export')give(`tripr-backup-${new Date().toLocaleDateString('en-CA')}.json`,STORE.backup(),'application/json');else if(a==='import')$('#restore').click();else if(a==='signout')STORE.signOut().then(()=>go(null)).catch(e=>toast(e.message));else if(a==='save')saveGpx();else if(a==='fly')flyNow()});
+  else if(a==='draw')startDraw();else if(a==='gpx')$('#gpx').click();else if(a==='ele')elevation(open);else if(a==='settings')go('settings');else if(a==='savemap')saveMap();else if(a==='stopsave'){if(job)job.stop=true}else if(a==='export')give(`tripr-backup-${new Date().toLocaleDateString('en-CA')}.json`,STORE.backup(),'application/json');else if(a==='import')$('#restore').click();else if(a==='signout')STORE.signOut().then(()=>go(null)).catch(e=>toast(e.message));else if(a==='save')saveGpx();else if(a==='fly')flyNow()});
 body.addEventListener('input',e=>{const x=e.target,k=x.dataset.k;if(x.id==='q'){query=x.value;$('#list').innerHTML=lists();return paint()}
   if(x.dataset.todo){const t=cur();return save(t,{todo:t.todo.map((d,i)=>i==x.dataset.todo?{...d,ok:x.checked}:d)})}
   if(!k)return;let v=x.value;if(k==='days')v=Math.min(90,Math.max(1,parseInt(v)||1));if(k==='km')v=v===''?'':Math.max(0,+v||0);
-  const n=save(cur(),{[k]:v});if(['days','km','type'].includes(k)){const p=parse(n.path);$('#stats').innerHTML=stats(p,n.km,n.days,n.type);profile(p)}if(k==='link')link(n)});
+  const n=save(cur(),{[k]:v});if(['days','km','type'].includes(k)){const p=parse(n.path);$('#stats').innerHTML=stats(p,n.km,n.days,n.type,n.climb);profile(p)}if(k==='link')link(n)});
 body.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='auth')return signIn(e.target,e.submitter?.value==='up');if(e.target.id==='keyf'){const k=$('#k-linz').value.trim();if(!k)return;MAP.setKey(k);document.activeElement.blur();setStyle('topo');settings();return toast('Key saved.')}const i=$('#f-todo'),v=i.value.trim();if(!v)return;const t=cur(),n=save(t,{todo:[...(t.todo||[]),{t:v,ok:false}]});i.value='';todos(n);i.focus()});
 $('#chips').innerHTML=Object.entries(TYPES).map(([k,n])=>`<button id="c-${k}" data-c="${k}" aria-pressed="true" style="--c:var(--${k})">${n}</button>`).join('')+`<hr>${[['trips','My trips'],['ideas','Ideas']].map(([k,n])=>`<button id="l-${k}" data-l="${k}" aria-pressed="${layer[k]}" aria-label="${n} on the map">${n}</button>`).join('')}`;
 $('#chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.l)return setLayer(b.dataset.l,!layer[b.dataset.l]);const k=b.dataset.c;show.has(k)?show.delete(k):show.add(k);b.setAttribute('aria-pressed',show.has(k));if($('#list'))$('#list').innerHTML=lists();paint()};
