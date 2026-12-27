@@ -67,15 +67,15 @@ function stats(p,km,days,type,est){
   return`<div class="st">${out.map(o=>`<div><b>${esc(o[0])}</b>${o[1]}</div>`).join('')}</div>`+(line&&(type!=='raft'||hasE)?'<svg id="prof" role="img" aria-label="Elevation profile"></svg>':'')}
 const noEle=t=>{const p=parse(t.path);return p.length>1&&t.climb==null&&!(p.length>2&&p.every(q=>q[2]!=null))};
 /* Climb for a route with no heights of its own, worked out from the terrain and kept as t.climb. The route itself isn't changed. */
-async function elevation(id,quiet){const t=trips.get(id),was=t.path,b=$('[data-act=ele]');if(b){b.disabled=true;b.textContent='Calculating…'}
-  try{const c=climbOf(await MAP.elevate(parse(was))),n=trips.get(id);if(!n||n.path!==was)return;put({...n,climb:c});
+async function elevation(id,quiet,full){const t=trips.get(id),was=t.path,b=$('[data-act=ele]');if(b){b.disabled=true;b.textContent='Calculating…'}
+  try{const c=climbOf(await MAP.elevate(full||parse(was))),n=trips.get(id);if(!n||n.path!==was)return;put({...n,climb:c});
     if(open===id){const m=trips.get(id),p=parse(m.path);$('#stats').innerHTML=stats(p,m.km,m.days,m.type,m.climb);profile(p);$('[data-act=ele]')?.remove()}if(!quiet)toast('Climb calculated from the map terrain.')}
   catch{if(b){b.disabled=false;b.textContent='Calculate elevation'}if(!quiet)toast('Could not load the terrain for that route. Try again when you have signal.')}}
 function profile(p){
   const s=$('#prof');if(!s||!mapOk||p.length<2)return;const w=s.clientWidth||340,h=92,has=p.every(q=>q[2]!=null),v=[];let cum=[0];for(let i=1;i<p.length;i++)cum.push(cum[i-1]+kmOf([p[i-1],p[i]]));const L=cum[cum.length-1]||1;
   for(let i=0,j=1;i<=140;i++){const d=L*i/140;while(j<p.length-1&&cum[j]<d)j++;const f=Math.min(1,Math.max(0,(d-cum[j-1])/((cum[j]-cum[j-1])||1))),a=p[j-1],b=p[j],m=(x,y)=>x+(y-x)*f;v.push(has?m(a[2],b[2]):MAP.height(m(a[0],b[0]),m(a[1],b[1])))}
   const hi=Math.max(...v),lo=Math.min(...v),pk=v.indexOf(hi),top=Math.max(hi,lo+120),X=i=>i/140*w,Y=e=>h-4-(e-lo)/(top-lo)*(h-30),x=X(pk);
-  s.setAttribute('viewBox',`0 0 ${w} ${h}`);s.innerHTML=`<path d="M0,${h} ${v.map((e,i)=>`L${X(i).toFixed(1)},${Y(e).toFixed(1)}`).join(' ')} L${w},${h}Z" fill="#ffffff2b"/><path d="M${v.map((e,i)=>`${X(i).toFixed(1)},${Y(e).toFixed(1)}`).join(' L')}" fill="none" stroke="#ffd23f" stroke-width="2"/><circle cx="${x}" cy="${Y(hi)}" r="4" fill="#ffd23f"/><text x="${Math.min(w-60,Math.max(60,x))}" y="14" text-anchor="middle" font-size="14" fill="#fff">${has?'':'about '}${Math.round(has?hi:Math.round(hi/10)*10).toLocaleString('en-NZ')} m</text>`}
+  s.setAttribute('viewBox',`0 0 ${w} ${h}`);s.innerHTML=`<path d="M0,${h} ${v.map((e,i)=>`L${X(i).toFixed(1)},${Y(e).toFixed(1)}`).join(' ')} L${w},${h}Z" fill="#ffffff2b"/><path d="M${v.map((e,i)=>`${X(i).toFixed(1)},${Y(e).toFixed(1)}`).join(' L')}" fill="none" stroke="#ffd23f" stroke-width="2"/><circle cx="${x}" cy="${Y(hi)}" r="4" fill="#ffd23f"/><text x="${Math.min(w-92,Math.max(92,x))}" y="14" text-anchor="middle" font-size="14" fill="#fff">High point ${has?'':'about '}${Math.round(has?hi:Math.round(hi/10)*10).toLocaleString('en-NZ')} m</text>`}
 function idea(i){
   body.innerHTML=`<button class="b" data-act="back">All ideas</button><h2 style="margin-top:14px">${esc(i.n)}</h2><div>${esc(i.r)}. Best ${esc(i.b)}.</div>${stats(i.p,i.km,i.d,i.t)}<p>${esc(i.x)}</p>
   <div class="row"><button class="y" data-act="take">Add to my trips</button>${i.p.length>1?'<button class="b" data-act="fly">Fly the route</button>':''}</div>
@@ -158,7 +158,7 @@ $('#gpx').onchange=async e=>{const f=e.target.files[0];e.target.value='';const t
     let p=q.map(n=>{const el=n.getElementsByTagName('ele')[0],v=el?parseFloat(el.textContent):NaN;return[+n.getAttribute('lat'),+n.getAttribute('lon'),...(Number.isFinite(v)?[v]:[])]}).filter(a=>Number.isFinite(a[0])&&Number.isFinite(a[1]));
     if(!p.length)throw 0;const inNZ=p.some(a=>a[0]<-33&&a[0]>-48.5&&a[1]>165&&a[1]<180);if(!inNZ)return toast('That GPX is outside New Zealand, so it was not added.');
     if(!p.every(a=>a.length>2))p=p.map(a=>[a[0],a[1]]);const km=Math.round(kmOf(p)*10)/10,nm=x.querySelector('trk > name, rte > name')?.textContent.trim().slice(0,120);
-    const{climb,...r}=t,n={...r,path:pack(thin(p)),km:km||t.km,name:t.name||nm||''};put(n);refresh();MAP.show(parse(n.path));toast(`Imported ${p.length.toLocaleString('en-NZ')} points.`,'Undo',()=>{put(t);refresh()});if(mapOk&&noEle(n))elevation(t.id,true)}
+    const{climb,...r}=t,n={...r,path:pack(thin(p)),km:km||t.km,name:t.name||nm||''};put(n);refresh();MAP.show(parse(n.path));toast(`Imported ${p.length.toLocaleString('en-NZ')} points.`,'Undo',()=>{put(t);refresh()});if(mapOk&&noEle(n))elevation(t.id,true,p)}
   catch{toast('No route found in that file. Export it as GPX with a track or route and try again.')}};
 async function saveGpx(){const t=cur();let p=parse(t.path);if(t.climb!=null&&p.some(q=>q[2]==null))try{p=(await MAP.elevate(p)).filter((_,i,l)=>i%2===0||i===l.length-1)}catch{}
   const x=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NZ trip map" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(t.name)}</name><trkseg>\n${p.map(p=>`<trkpt lat="${+p[0].toFixed(6)}" lon="${+p[1].toFixed(6)}">${p[2]!=null?`<ele>${+p[2].toFixed(1)}</ele>`:''}</trkpt>`).join('\n')}\n</trkseg></trk></gpx>`;
